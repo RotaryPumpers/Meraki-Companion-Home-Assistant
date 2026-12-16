@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.5
+
+- The warm-up graph has one centered count in seconds, running live while the machine heats.
+- Saving a shot no longer pushes the live view down.
+
 ## 0.4.4
 
 - Live view fits on one tablet screen, with the chosen recipe, its beans and its notes.

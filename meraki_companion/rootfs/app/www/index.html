@@ -50,7 +50,7 @@
 <section id="comparison" class="view" hidden><div class="card"><div class="bar"><h2>Compare shots</h2><button data-view="shots">All shots</button></div><div class="form gap-top"><label class="copper">Copper<select id="first-shot"></select></label><label class="grey">Grey<select id="second-shot"></select></label></div><canvas id="compare-graph" class="graph" role="img" aria-label="Two shots compared"></canvas><div id="compare-stats" class="stats"></div></div></section>
 
 <section id="care" class="view" hidden>
-<div class="card"><div class="bar"><h2>Warm-up</h2><span id="heat-tag" class="pill"></span></div><canvas id="heat-graph" class="graph tall" role="img" aria-label="Boiler temperatures while warming up"></canvas><div id="heat-now" class="stats three"></div></div>
+<div class="card"><div class="bar"><h2>Warm-up</h2><span id="heat-tag" class="pill"></span></div><canvas id="heat-graph" class="graph tall" role="img" aria-label="Boiler temperatures while warming up"></canvas><p id="heat-count" class="count" aria-label="Seconds since power-on"></p><div id="heat-now" class="stats three"></div></div>
 <div class="care-grid">
 <div class="card"><h2>Backflush</h2><p id="backflush-text" class="muted"></p><div class="progress" id="backflush-bar"><div></div></div><p id="backflush-due" class="muted"></p><div class="row gap-top"><button class="primary" data-care="backflush">Mark done</button><button data-history="backflush">History</button><button data-care="reminder">Reminder</button></div></div>
 <div class="card"><h2>Descale</h2><p id="descale-text" class="muted"></p><div class="row gap-top"><button class="primary" data-care="descale">Mark done</button><button data-history="descale">History</button></div></div>

@@ -98,7 +98,7 @@ function bagAge(bag) {
 }
 
 // Charts ------------------------------------------------------------------------
-function chart(id, lines, {target = null, unit = ' g', low = 0, floor = 10, step = 10, seconds = 10, minutes = false, empty = 'Your shot curve will appear here'} = {}) {
+function chart(id, lines, {target = null, unit = ' g', low = 0, floor = 10, step = 10, seconds = 10, times = true, empty = 'Your shot curve will appear here'} = {}) {
   const canvas = $(id), width = canvas.clientWidth, height = canvas.clientHeight;
   if (width < 80) return;
   const dpr = devicePixelRatio || 1;
@@ -107,7 +107,7 @@ function chart(id, lines, {target = null, unit = ' g', low = 0, floor = 10, step
   const points = lines.flatMap(l => l.rows.filter(r => Number.isFinite(r[1])));
   const end = Math.max(seconds, ...points.map(r => r[0]));
   const high = Math.max(floor, Math.ceil(Math.max(target || 0, ...points.map(r => r[1])) / step) * step);
-  const left = 50, right = width - 10, top = 12, bottom = height - 24;
+  const left = 50, right = width - 10, top = 12, bottom = height - (times ? 24 : 8);
   const x = t => left + (right - left) * t / end, y = v => bottom - (bottom - top) * (Math.max(low, v) - low) / (high - low);
   ctx.font = '12px system-ui'; ctx.fillStyle = '#4f6258'; ctx.strokeStyle = '#dbe4de'; ctx.textAlign = 'right';
   for (let i = 0; i < 3; i++) {
@@ -115,10 +115,10 @@ function chart(id, lines, {target = null, unit = ' g', low = 0, floor = 10, step
     ctx.fillText((step < 5 ? value.toFixed(1) : Math.round(value)) + unit, left - 6, y(value) + 4);
     ctx.beginPath(); ctx.moveTo(left, y(value)); ctx.lineTo(right, y(value)); ctx.stroke();
   }
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; times && i < 4; i++) {
     ctx.textAlign = i === 3 ? 'right' : i ? 'center' : 'left';
     const t = end * i / 3;
-    ctx.fillText(minutes ? (t / 60).toFixed(t && t < 600 ? 1 : 0) + ' min' : Math.round(t) + ' s', x(t), height - 6);
+    ctx.fillText(Math.round(t) + ' s', x(t), height - 6);
   }
   if (target) { ctx.strokeStyle = '#206951'; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(left, y(target)); ctx.lineTo(right, y(target)); ctx.stroke(); ctx.setLineDash([]); }
   ctx.lineJoin = ctx.lineCap = 'round';
@@ -480,14 +480,20 @@ function renderCare() {
   $('care-previous').textContent = t.previous.map(m => 'Previous machine: ' + many(m.shots, 'shot') + ' until ' + longDay(m.until)).join('. ');
 }
 const HEAT = [['Brew boiler', 'boiler', '#206951'], ['Group head', 'group', COPPER], ['Steam boiler', 'steam', GREY]];
+let heatZero = null, heatLast = 0;
 function renderCareLive() {
   if (!care) return;
   const fresh = state.recording && state.age != null && state.age < 4, points = care.heat.points, last = points.at(-1);
   stats($('heat-now'), HEAT.map(([name, key, color], i) => [name, fresh ? num(state.live[key], ' °C') : last ? num(last[i + 1], ' °C') : '—', color]));
   const lines = HEAT.map(([, , color], i) => ({color, dash: [[], [], [7, 9]][i], rows: points.map(p => Object.assign([p[0], p[i + 1]], {gap: p[4]}))}));
-  chart('heat-graph', lines, {unit: '°', low: 20, floor: 100, seconds: 60, minutes: true, empty: 'Turn on Stay connected before you switch the machine on'});
-  const minutes = last && Math.floor(last[0] / 60) + ' min ' + Math.round(last[0] % 60) + ' s';
-  $('heat-tag').textContent = !last ? '' : care.heat.utc ? 'Ready in ' + minutes + ' · ' + when(care.heat.utc) : fresh && !care.heat.ready ? 'Warming up' : 'Ready was not seen';
+  chart('heat-graph', lines, {unit: '°', low: 20, floor: 100, seconds: 60, times: false, empty: 'Turn on Stay connected before you switch the machine on'});
+  const warming = fresh && last && !care.heat.utc && !care.heat.ready && !care.heat.asleep;
+  // Readings are stored every two seconds. The count runs on in between.
+  if (!warming) heatZero = null;
+  else if (heatZero === null || Date.now() / 1000 - last[0] < heatZero || last[0] < heatLast) heatZero = Date.now() / 1000 - last[0];
+  heatLast = last ? last[0] : 0;
+  $('heat-count').textContent = last ? Math.round(warming ? Date.now() / 1000 - heatZero : last[0]) + ' s' : '';
+  $('heat-tag').textContent = !last ? '' : care.heat.utc ? 'Ready · ' + when(care.heat.utc) : warming ? 'Warming up' : 'Ready was not seen';
 }
 function describe(e) {
   const time = Math.round(e.duration_s) + ' s', ml = Number.isFinite(e.ml) ? ' · ' + Math.round(e.ml) + ' ml' : '';
@@ -595,8 +601,8 @@ async function refresh() {
     const before = state; state = await read('state'); online = true;
     const mark = state.count + '|' + state.last_saved;
     if (mark !== stamp) { stamp = mark; await load(); care = await read('care'); renderCare(); }
-    if (before.last_saved !== undefined && state.last_saved && before.last_saved !== state.last_saved) { homeIndex = 0; if (view === 'live') message('Shot saved', true); }
-    if (view === 'care' && state.recording && Date.now() - careAt > 5000 && !$('dialog').open) { careAt = Date.now(); care = await read('care'); renderCare(); }
+    if (before.last_saved !== undefined && state.last_saved && before.last_saved !== state.last_saved) homeIndex = 0;
+    if (view === 'care' && state.recording && Date.now() - careAt > (heatZero === null ? 5000 : 2000) && !$('dialog').open) { careAt = Date.now(); care = await read('care'); renderCare(); }
   } catch { online = false; }
   render(); timer = setTimeout(refresh, document.hidden ? 5000 : state.recording ? 500 : 1500);
 }

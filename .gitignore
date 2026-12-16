@@ -1,0 +1,16 @@
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+.venv/
+*.partial
+*.pem
+pairing*.json
+api-token
+*.log
+*.webloc
+*.zip
+*.jsonl
+!tests/app/fixtures/*.jsonl
+data/
+.env

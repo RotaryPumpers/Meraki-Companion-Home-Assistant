@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.4.0
+
+First version in this repository. The App and the integration now share one version.
+
+- Live view with grinding and brewing animations that follow the real weights.
+- Stay connected: record every shot, the warm-up, flushes, steam and hot water.
+- Recipes with bag photos, roaster, roast date and opened date.
+- Care: warm-up graph, backflush, descale, water, machine history and totals.
+- Import a full Companion backup, and export one that opens on the phone.
+- Favourites, ratings, tasting notes, comparison and deleting shots.
+- Group flushes and cleaning programs are no longer mistaken for shots.
+- The cup's weight before the scale zeroes is no longer part of the curve.
+- Pair by picking a screenshot of the Mac setup's Pair phone code.
+- Accepts display versions 1.1.1-69 and 1.1.1-70.

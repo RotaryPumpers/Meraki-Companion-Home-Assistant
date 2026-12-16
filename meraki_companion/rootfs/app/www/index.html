@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meraki Companion</title>
+<link rel="stylesheet" href="./app.css"></head>
+<body><main>
+<nav aria-label="Main navigation"><button data-view="home">Home</button><button data-view="live">Live view</button><button data-view="recipes">Recipes</button><button data-view="shots">Shots</button><button data-view="care">Care</button><button data-view="settings">Settings</button></nav>
+<header><h1 id="title">Meraki Companion</h1><span id="status" class="pill" role="status">Connecting</span></header>
+<p id="message" role="status" hidden></p>
+<p id="alert" class="alert" role="alert" hidden></p>
+
+<section id="home" class="view">
+<div class="cols wide-left">
+<div class="card"><div class="bar"><h2 id="home-title">Last shot</h2><div class="row"><button id="newer" aria-label="Newer shot">←</button><button id="older" aria-label="Older shot">→</button></div></div><p id="home-caption" class="muted"></p><canvas id="home-graph" class="graph" role="img" aria-label="Cup weight of this shot"></canvas><div id="home-stats" class="stats"></div><div class="row gap-top"><button id="home-open">Shot details</button><button id="home-compare">Compare shots</button></div></div>
+<div class="stack"><button class="primary hero" data-view="live"><span><small id="home-live-note"></small>Open live view →</span></button>
+<button id="home-recipe" class="recipe-tile" data-view="recipes"></button>
+<button class="card tile" data-view="care"><strong>Care</strong><span id="home-care" class="muted"></span></button></div>
+</div></section>
+
+<section id="live" class="view" hidden>
+<div class="cols">
+<div class="card center"><div id="scene"></div><div id="live-value" class="big"></div><p id="live-sub" class="muted"></p>
+<div class="row center gap-top"><button class="primary" id="start">Start recording</button><button class="danger" id="disconnect" hidden>Disconnect</button></div>
+<label class="switch gap-top"><input type="checkbox" id="stay" role="switch"><span><strong>Stay connected</strong><small class="muted">Records every shot, warm-up and cleaning. Your phone can't connect while this is on.</small></span></label></div>
+<div class="stack"><div class="card"><h3>Cup weight</h3><canvas id="live-graph" class="graph small" role="img" aria-label="Live cup weight"></canvas></div><div class="card"><h3>Cup flow</h3><canvas id="flow-graph" class="graph small" role="img" aria-label="Live cup flow"></canvas></div><div id="live-stats" class="stats"></div></div>
+</div></section>
+
+<section id="recipes" class="view" hidden>
+<div class="bar"><h2>Recipes</h2><button class="primary" id="new-recipe">New recipe</button></div>
+<div id="recipe-main"></div><div id="recipe-list" class="photo-grid"></div></section>
+
+<section id="editor" class="view" hidden><form id="recipe-form" class="card"><h2 id="editor-title">Recipe</h2>
+<div class="cols photo-left gap-top"><div class="stack"><div id="edit-photo" class="photo"></div><button type="button" id="photo-choose">Choose a photo</button><button type="button" id="photo-remove">Remove photo</button><input type="file" id="photo-file" accept="image/*" hidden></div>
+<div class="form"><label class="wide">Recipe name<input name="name" required maxlength="80"></label>
+<label>Dose (g)<input name="dose_g" type="number" step="any" min=".1" max="500" required></label><label>Grind setting<input name="grind" type="number" min="0" max="100" required></label>
+<label>Yield (g)<input name="yield_g" type="number" step="any" min=".1" max="500" required></label><label>Yield up to (g, optional)<input name="yield_max_g" type="number" step="any" min=".1" max="500"></label>
+<label>Time from (s, optional)<input name="time_s" type="number" step="any" min=".1" max="180"></label><label>Time to (s, optional)<input name="time_max_s" type="number" step="any" min=".1" max="180"></label>
+<label>Temperature (°C)<input name="brew_c" type="number" step="any" min="40" max="110" required></label><label>Pre-infusion<select name="preinfusion_mode"><option value="keep">Not set</option><option value="on">On</option><option value="off">Off</option></select></label>
+<h3 class="wide">Beans</h3><label class="wide">Bag<select id="bag-pick"></select></label>
+<div id="bag-fields" class="form wide"><label>Roaster<input id="bag-brand" maxlength="80"></label><label>Beans<input id="bag-name" maxlength="80"></label><label>Roasted on<input id="bag-roast" type="date"></label><label>Opened on<input id="bag-opened" type="date"></label></div>
+<label class="wide">Notes<textarea name="notes" maxlength="8000"></textarea></label></div></div>
+<div class="row gap-top"><button class="primary">Save recipe</button><button type="button" data-view="recipes">Cancel</button><button type="button" class="danger" id="recipe-delete">Delete recipe</button></div></form></section>
+
+<section id="shots" class="view" hidden><div class="bar"><h2>Shots</h2><div class="row"><label class="inline"><input type="checkbox" id="only-favourites"> Favourites only</label><button id="compare">Compare shots</button></div></div><div id="shot-list" class="shot-grid"></div><button id="more-shots" class="gap-top" hidden>Show more</button></section>
+
+<section id="detail" class="view" hidden><div class="card"><div class="bar"><h2 id="detail-title">Shot</h2><div class="row"><button id="favourite" aria-pressed="false">☆ Favourite</button><button data-view="shots">All shots</button></div></div><p id="detail-caption" class="muted"></p>
+<div class="cols gap-top"><div><h3>Cup weight</h3><canvas id="detail-graph" class="graph small" role="img" aria-label="Cup weight"></canvas></div><div><h3>Cup flow</h3><canvas id="detail-flow" class="graph small" role="img" aria-label="Cup flow"></canvas></div></div>
+<div id="detail-stats" class="stats"></div>
+<form id="review-form" class="form gap-top"><label>Recipe<select name="recipe_id"></select></label><label>Rating<select name="rating"><option value="0">Not rated</option><option value="1">1 of 5</option><option value="2">2 of 5</option><option value="3">3 of 5</option><option value="4">4 of 5</option><option value="5">5 of 5</option></select></label><label class="wide">Tasting notes<textarea name="notes" maxlength="8000"></textarea></label><div class="row wide"><button class="primary">Save</button><a id="detail-image" class="button" target="_blank" rel="noopener">Share image</a><button type="button" id="shot-delete" class="danger">Delete shot</button></div></form></div></section>
+
+<section id="comparison" class="view" hidden><div class="card"><div class="bar"><h2>Compare shots</h2><button data-view="shots">All shots</button></div><div class="form gap-top"><label class="blue">Blue<select id="blue-shot"></select></label><label class="purple">Purple<select id="purple-shot"></select></label></div><canvas id="compare-graph" class="graph" role="img" aria-label="Two shots compared"></canvas><div id="compare-stats" class="stats"></div></div></section>
+
+<section id="care" class="view" hidden>
+<div class="card"><div class="bar"><h2>Warm-up</h2><span id="heat-tag" class="pill"></span></div><canvas id="heat-graph" class="graph small" role="img" aria-label="Boiler temperatures while warming up"></canvas><div id="heat-now" class="stats three"></div></div>
+<div class="care-grid">
+<div class="card"><h2>Backflush</h2><p id="backflush-text" class="muted"></p><div class="progress" id="backflush-bar"><div></div></div><p id="backflush-due" class="muted"></p><div class="row gap-top"><button class="primary" data-care="backflush">Mark done</button><button data-history="backflush">History</button><button data-care="reminder">Reminder</button></div></div>
+<div class="card"><h2>Descale</h2><p id="descale-text" class="muted"></p><div class="row gap-top"><button class="primary" data-care="descale">Mark done</button><button data-history="descale">History</button></div></div>
+<div class="card"><h2>Water</h2><p id="water-text" class="muted"></p><div class="row gap-top"><button class="primary" data-care="water">Log water</button><button data-care="profile">My water</button><button data-history="water">History</button></div></div>
+<div class="card"><h2>Machine history</h2><p class="muted">What the machine was seen doing while something was connected.</p><div class="row gap-top"><button data-history="steam">Steam</button><button data-history="hot_water">Hot water</button><button data-history="group_flush">Group flush</button><button data-history="no_water_flow">Flow faults</button></div></div>
+</div>
+<div class="card"><h2>Your totals</h2><div id="care-totals" class="stats"></div><p id="care-previous" class="muted"></p></div></section>
+
+<section id="settings" class="view" hidden>
+<div class="card" id="pair-card" hidden><h2>Espresso machine</h2><p id="pair-state" class="muted"></p><div id="pair-pick"><p class="muted">Open the Meraki Companion setup on your Mac and choose Pair phone. Take a screenshot of the code, then pick that screenshot here.</p><button class="primary gap-top" id="pair-choose" type="button">Choose the screenshot</button><input id="pair-file" type="file" accept="image/*" hidden></div></div>
+<div class="card"><h2>Bring in your phone's data</h2><p class="muted">In Companion on your phone, tap the gear, then Backup &amp; restore, then Back up everything. Get that file onto this device, then choose it here. Shots, recipes, bag photos, bags and Care all come across. Nothing already here is overwritten, apart from your water and reminder settings.</p><div class="row gap-top"><button class="primary" id="import-choose">Choose the backup file</button><input id="import-file" type="file" hidden></div><p id="import-result" class="gap-top" role="status"></p></div>
+<div class="card"><h2>Back up what's here</h2><p class="muted">The full backup also opens in Companion on your phone. It never holds your pairing or your machine's identity.</p><div class="row gap-top"><a class="button primary" id="export-all" href="./export/backup" download>Save full backup</a><a class="button" href="./export/recipes" download>Save recipes only</a></div></div>
+<div class="card" id="integration-info" hidden><h2>Home Assistant integration</h2><p class="muted">Use these when adding Meraki Espresso under Devices &amp; services.</p><div class="form"><label>App URL<input id="integration-url" readonly></label><label>App API token<input id="integration-token" type="password" readonly></label></div><button id="show-token" class="gap-top" type="button">Show token</button></div>
+<p class="muted" id="version"></p></section>
+<dialog id="dialog"></dialog>
+</main><script src="./app.js"></script></body></html>

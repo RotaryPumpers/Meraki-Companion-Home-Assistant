@@ -1,0 +1,9 @@
+Source lineage
+
+The recording client, dashboard, recipe helpers and care log come from the owner's own
+Meraki Companion projects and keep their MPL-2.0 license, matching
+https://github.com/RotaryPumpers/Meraki-Companion. No manufacturer software, artwork,
+font, recording or pairing file is included.
+
+meraki_companion/rootfs/app/www/jsQR.js is jsQR 1.4.0, unmodified, under the Apache
+License 2.0. See jsQR-LICENSE.txt beside it.

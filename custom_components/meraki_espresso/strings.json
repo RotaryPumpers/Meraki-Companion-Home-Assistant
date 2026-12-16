@@ -1,0 +1,29 @@
+{
+  "title": "Meraki Espresso",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Meraki Companion App",
+        "description": "Install the App first. Copy its API URL and API token from Settings \u2192 Home Assistant integration.",
+        "data": {
+          "url": "App URL",
+          "token": "App API token"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Update App API token",
+        "description": "Copy the current API token from the App Settings.",
+        "data": {
+          "token": "App API token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The App rejected this API token.",
+      "cannot_connect": "Cannot connect to the Meraki Companion App."
+    },
+    "abort": {
+      "already_configured": "This App is already configured."
+    }
+  }
+}

@@ -32,7 +32,7 @@ def render_png(shot):
     weights = [row[1] for row in shot["samples"]]
     flows = saved_cup_flow(shot["samples"])
     for x, title, values, unit, color in [
-        (28, "Cup weight", weights, "g", "#2564b2"),
+        (28, "Cup weight", weights, "g", "#b87333"),
         (606, "Cup flow", flows, "g/s", "#206951"),
     ]:
         draw.rounded_rectangle((x, 185, x + 566, 515), radius=12, fill="white")
@@ -63,7 +63,7 @@ def render_png(shot):
                 continue
             current = point(row[0], value)
             if previous and 0 < row[0] - previous[0] <= 0.85:
-                draw.line((*previous[1], *current), fill=color, width=3)
+                draw.line((*previous[1], *current), fill=color, width=2)
             previous = row[0], current
     buffer = BytesIO()
     image.save(buffer, format="PNG")

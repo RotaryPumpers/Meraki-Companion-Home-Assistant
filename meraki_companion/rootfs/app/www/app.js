@@ -119,7 +119,7 @@ function chart(id, lines, {target = null, unit = ' g', low = 0, floor = 10, step
     ctx.fillText(minutes ? (t / 60).toFixed(t && t < 600 ? 1 : 0) + ' min' : Math.round(t) + ' s', x(t), height - 6);
   }
   if (target) { ctx.strokeStyle = '#206951'; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(left, y(target)); ctx.lineTo(right, y(target)); ctx.stroke(); ctx.setLineDash([]); }
-  ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
+  ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
   for (const line of lines) {
     ctx.strokeStyle = line.color; ctx.setLineDash(line.dash || []); ctx.beginPath();
     let previous = null;
@@ -148,7 +148,8 @@ function flow(rows, live) {
     return [time, slope >= -.1 ? Math.max(0, slope) : NaN];
   }));
 }
-const weightLine = (rows, color = '#2564b2') => ({rows: rows || [], color, gap: 3.5});
+const COPPER = '#b87333', GREY = '#75847c';
+const weightLine = (rows, color = COPPER) => ({rows: rows || [], color, gap: 3.5});
 const flowOptions = {unit: ' g/s', floor: 2, step: 1, empty: 'Cup flow will appear here'};
 
 // The two animations --------------------------------------------------------------
@@ -254,7 +255,7 @@ function renderHome() {
   $('home-caption').textContent = row ? shotName(row) + ' · ' + when(row.saved_at) : 'Your first shot will appear here.';
   $('newer').disabled = !homeIndex; $('older').disabled = homeIndex >= shots.length - 1;
   $('home-open').disabled = !row; $('home-compare').disabled = shots.length < 2;
-  chart('home-graph', [{rows: row?.curve || [], color: '#2564b2'}], {target: row?.recipe?.yield_g});
+  chart('home-graph', [{rows: row?.curve || [], color: COPPER}], {target: row?.recipe?.yield_g});
   stats($('home-stats'), [['Time', num(row?.elapsed, ' s')], ['In the cup', num(row?.weight, ' g')], ['Recipe dose', num(row?.recipe?.dose_g, ' g')]]);
   $('home-live-note').textContent = state.recording ? state.status : state.paired === false ? 'Pair your machine first' : 'Ready when you are';
   const next = catalog.recipes.find(r => r.id === catalog.selected), key = JSON.stringify(next || 0) + catalog.recipes.length;
@@ -296,9 +297,9 @@ function renderRecipes() {
 function spark(curve) {
   const node = document.createElementNS(SVG, 'svg'), path = document.createElementNS(SVG, 'path');
   const end = Math.max(1, curve.at(-1)?.[0] || 1), high = Math.max(1, ...curve.map(r => r[1]));
-  node.setAttribute('viewBox', '0 0 84 44'); node.setAttribute('aria-hidden', 'true');
+  node.setAttribute('viewBox', '0 0 84 44'); node.setAttribute('width', '84'); node.setAttribute('height', '44'); node.setAttribute('aria-hidden', 'true');
   path.setAttribute('d', curve.map((r, i) => (i ? 'L' : 'M') + (2 + 80 * r[0] / end).toFixed(1) + ' ' + (41 - 38 * Math.max(0, r[1]) / high).toFixed(1)).join(''));
-  path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#2564b2'); path.setAttribute('stroke-width', '2'); node.append(path);
+  path.setAttribute('fill', 'none'); path.setAttribute('stroke', COPPER); path.setAttribute('stroke-width', '1.25'); path.setAttribute('stroke-linejoin', 'round'); node.append(path);
   return node;
 }
 function renderShots() {
@@ -336,16 +337,16 @@ async function saveReview(extra = {}) {
   if (await act('review', body, 'Saved')) { await load(); await openShot(id); message('Saved', true); }
 }
 async function compare() {
-  for (const id of ['blue-shot', 'purple-shot']) $(id).replaceChildren(...shots.map(s => new Option((s.favourite ? '★ ' : '') + shotName(s) + ' · ' + when(s.saved_at), s.id)));
+  for (const id of ['first-shot', 'second-shot']) $(id).replaceChildren(...shots.map(s => new Option((s.favourite ? '★ ' : '') + shotName(s) + ' · ' + when(s.saved_at), s.id)));
   const first = view === 'home' ? homeIndex : 0;
-  $('blue-shot').value = shots[first].id; $('purple-shot').value = shots[(first + 1) % shots.length].id;
+  $('first-shot').value = shots[first].id; $('second-shot').value = shots[(first + 1) % shots.length].id;
   show('comparison'); drawCompare();
 }
 async function drawCompare() {
   try {
-    const [a, b] = await Promise.all(['blue-shot', 'purple-shot'].map(id => read('shots/' + encodeURIComponent($(id).value))));
-    chart('compare-graph', [weightLine(a.samples), weightLine(b.samples, '#76479a')]);
-    stats($('compare-stats'), [['Blue', num(a.settled_yield, ' g') + ' in ' + num(a.stop_elapsed, ' s')], ['Purple', num(b.settled_yield, ' g') + ' in ' + num(b.stop_elapsed, ' s')]]);
+    const [a, b] = await Promise.all(['first-shot', 'second-shot'].map(id => read('shots/' + encodeURIComponent($(id).value))));
+    chart('compare-graph', [weightLine(a.samples), weightLine(b.samples, GREY)]);
+    stats($('compare-stats'), [['Copper', num(a.settled_yield, ' g') + ' in ' + num(a.stop_elapsed, ' s')], ['Grey', num(b.settled_yield, ' g') + ' in ' + num(b.stop_elapsed, ' s')]]);
   } catch (error) { message(error.message); }
 }
 
@@ -447,7 +448,7 @@ function renderCare() {
   stats($('care-totals'), [['Shots', String(t.shots)], ['Coffee ground', t.ground_g >= 1000 ? (t.ground_g / 1000).toFixed(2) + ' kg' : num(t.ground_g, ' g')], ['Backflushes', String(t.backflushes)], ['Descales', String(t.descales)], ['Water logged', liters(t.water_l)]]);
   $('care-previous').textContent = t.previous.map(m => 'Previous machine: ' + many(m.shots, 'shot') + ' until ' + longDay(m.until)).join('. ');
 }
-const HEAT = [['Brew boiler', 'boiler', '#206951'], ['Group head', 'group', '#b87333'], ['Steam boiler', 'steam', '#2564b2']];
+const HEAT = [['Brew boiler', 'boiler', '#206951'], ['Group head', 'group', '#b87333'], ['Steam boiler', 'steam', GREY]];
 function renderCareLive() {
   if (!care) return;
   const fresh = state.recording && state.age != null && state.age < 4, points = care.heat.points, last = points.at(-1);
@@ -531,7 +532,7 @@ $('import-file').onchange = async event => {
     const size = 2 * 1024 * 1024, parts = Math.max(1, Math.ceil(file.size / size));
     for (let i = 0; i < parts; i++) { result.textContent = 'Copying… ' + Math.round(i / parts * 100) + '%'; await send('import-part?part=' + i, file.slice(i * size, (i + 1) * size), 60000); }
     result.textContent = 'Sorting it out…';
-    const r = await send('import', undefined, 300000), got = [many(r.shots, 'new shot'), many(r.recipes, 'new recipe'), r.care ? 'your Care history' : ''].filter(Boolean);
+    const r = await send('import', undefined, 300000), got = [many(r.shots, 'new shot'), many(r.recipes, 'new recipe'), many(r.notes, 'shot') + ' with notes or a favourite', r.care ? 'your Care history' : ''].filter(Boolean);
     result.textContent = 'Done. Brought in ' + got.join(', ') + '.' + (r.known ? ' ' + many(r.known, 'shot') + ' were already here.' : '') + (r.skipped ? ' ' + many(r.skipped, 'shot') + ' could not be read and were skipped.' : '') + (r.problems.length ? ' Left out because it could not be read: ' + r.problems.join(', ') + '.' : '');
     stamp = ''; homeIndex = 0; await load(); care = await read('care'); renderCare();
   } catch (error) { result.textContent = 'Nothing finished importing: ' + error.message; }
@@ -544,7 +545,7 @@ $('disconnect').onclick = async () => { if (await act('disconnect')) refreshNow(
 $('stay').onchange = async event => { const on = event.target.checked; if (await act('stay', {on}, on ? 'Staying connected. Turn this off before you use Companion on your phone.' : 'Your phone can connect again.')) state.stay = on; refreshNow(); };
 $('newer').onclick = () => { homeIndex--; render(); }; $('older').onclick = () => { homeIndex++; render(); };
 $('home-open').onclick = () => openShot(shots[homeIndex].id);
-$('home-compare').onclick = compare; $('compare').onclick = compare; $('blue-shot').onchange = drawCompare; $('purple-shot').onchange = drawCompare;
+$('home-compare').onclick = compare; $('compare').onclick = compare; $('first-shot').onchange = drawCompare; $('second-shot').onchange = drawCompare;
 $('only-favourites').onchange = renderShots; $('more-shots').onclick = () => { shotLimit += 60; renderShots(); };
 $('favourite').onclick = () => saveReview({favourite: !current.favourite});
 $('review-form').onsubmit = event => { event.preventDefault(); saveReview(); };

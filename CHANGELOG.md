@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2
+
+- Fix full phone backups that stopped at "Could not save". Older grinds without a start time no longer stop the import.
+- Importing again adds notes and favourites that an earlier import left out. Anything written here stays.
+- Fix small shot graphs spilling out of their cards on iPad.
+- Thinner graph lines, in copper and grey instead of blue and purple.
+
 ## 0.4.1
 
 - Fix importing phone backups with times written as +00:00.

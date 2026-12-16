@@ -414,3 +414,37 @@ def test_web_edits_uploads_and_downloads(tmp_path):
     server.stopping.set()
     server.shutdown()
     server.server_close()
+
+
+def test_old_grinds_do_not_stop_an_import_and_a_second_import_repairs(tmp_path):
+    rows = [dict(uptime=10 + i, weight_g=i, registers=[7] * 112) for i in range(31)]
+    grinds = [
+        dict(settled_dose_g=18.1),
+        dict(start_utc="2026-10-28T15:01:00Z", settled_dose_g=None),
+        dict(start_utc="yesterday", settled_dose_g=18.1),
+        dict(start_utc="2026-10-28T15:03:00Z", settled_dose_g=18.2),
+    ]
+    shots = [
+        dict(
+            start_utc=f"2026-10-28T15:1{i}:00Z",
+            samples=rows,
+            duration_estimate_s=28.0,
+            grind_workflow=grind,
+            notes=f"Note {i}",
+            favourite=i == 0,
+        )
+        for i, grind in enumerate(grinds)
+    ]
+    recorder = Recorder(None, 1, {}, tmp_path / "shots")
+    result = recorder.import_backup(shots)
+    assert (result["shots"], result["notes"], result["problems"]) == (4, 4, [])
+    totals = recorder.care_summary()["totals"]
+    assert (totals["shots"], totals["grinds"], totals["ground_g"]) == (4, 1, 18.2)
+    # What 0.4.1 left behind: the shots, without their notes. One was written again by hand.
+    keys = [row["id"] for row in recorder.history()]
+    recorder.save_reviews({keys[0]: dict(notes="Mine", rating=5, favourite=False)})
+    again = recorder.import_backup(shots)
+    assert (again["shots"], again["known"], again["notes"]) == (0, 4, 3)
+    assert recorder.saved_shot(keys[0])["notes"] == "Mine"
+    assert recorder.saved_shot(keys[3])["notes"] == "Note 0" and recorder.saved_shot(keys[3])["favourite"]
+    assert recorder.care_summary()["totals"] == totals

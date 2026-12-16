@@ -8,6 +8,7 @@ import socket
 import tempfile
 import threading
 import time
+import traceback
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -166,7 +167,16 @@ def web_server(
                 message = str(error)
                 known = type(error) is ValueError and message[:1].isupper() and ":" not in message
                 self.json(400, {"error": message if known else "Could not save. Check what you entered"})
-            except (KeyError, TypeError, OSError, OverflowError, AttributeError, IndexError):
+            except (KeyError, TypeError, OSError, OverflowError, AttributeError, IndexError) as error:
+                # Only the kind of error and the place in the code. Never what was sent.
+                place = traceback.extract_tb(error.__traceback__)[-1]
+                LOGGER.warning(
+                    "Could not save (%s): %s in %s line %s",
+                    action,
+                    type(error).__name__,
+                    place.name,
+                    place.lineno,
+                )
                 self.json(400, {"error": "Could not save. Check what you entered"})
             else:
                 if accepted is None:

@@ -274,17 +274,19 @@ class Journal:
         return self.path(key).with_suffix(".png")
 
     def add_imported(self, clean, summary):
+        """Returns the shot's key, and whether it is new here."""
         key = self.name(summary["start_utc"])
         began = instant(summary["start_utc"])
-        if any(s.get("start_utc") and instant(s["start_utc"]) == began for s in self.shots.values()):
-            return None
+        for known, shot in self.shots.items():
+            if shot.get("start_utc") and instant(shot["start_utc"]) == began:
+                return known, False
         lines = (dict(type="companion", shot=clean), summary)
         data = b"".join(json.dumps(x, allow_nan=False).encode() + b"\n" for x in lines)
         if len(data) > MAX_FILE:
             raise ValueError("Shot too large")
         write_bytes(self.path(key), data)
         self.shots[key] = summary
-        return key
+        return key, True
 
     def delete(self, key):
         if key not in self.shots:

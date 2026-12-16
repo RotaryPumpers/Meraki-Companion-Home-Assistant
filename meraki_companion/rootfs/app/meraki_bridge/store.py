@@ -506,22 +506,29 @@ class Recorder:
                 raise ValueError("Wait until the shot is finished")
             recipes = self.library.merge(parts["recipes"], parts["bags"], parts["photos"])
             self.care.merge(parts["care"], parts["usage"], parts["heat"])
-            added, reviews, totals = 0, dict(self.reviews), []
+            added, noted, reviews, totals = 0, 0, dict(self.reviews), []
             for clean, summary, review in parts["shots"]:
-                key = self.journal.add_imported(clean, summary)
-                if not key:
+                try:
+                    key, new = self.journal.add_imported(clean, summary)
+                except ValueError:
+                    parts["skipped"] += 1
                     continue
-                added += 1
-                if review["notes"] or review["favourite"]:
+                added += new
+                # An earlier import may have stopped before this. What was written here stays.
+                if key not in reviews and (review["notes"] or review["favourite"]):
                     reviews[key] = dict(review, rating=0)
-                totals.append((summary, summary["grind"]))
+                    noted += 1
+                saved = self.journal.shots[key]
+                totals.append((saved, saved.get("grind")))
+            seen = len(totals)
             self.care.count_all(totals)
             if reviews != self.reviews:
                 self.save_reviews(reviews)
             self.refresh_last()
             return dict(
                 shots=added,
-                known=len(parts["shots"]) - added,
+                known=seen - added,
+                notes=noted,
                 skipped=parts["skipped"],
                 recipes=recipes,
                 bags=len(parts["bags"]),

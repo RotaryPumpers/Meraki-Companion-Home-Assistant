@@ -215,13 +215,20 @@ class Care:
         if shot and (shot.get("stop_elapsed") or 0) >= 15 and shot.get("start_utc"):
             usage["brews"][shot["start_utc"]] = 1
             self.label(usage, "brews", shot["start_utc"], shot.get("bag"))
-        if grind and 5 <= grind.get("settled_dose_g", 0) <= 500:
-            usage["grinds"].setdefault(grind["start_utc"], grind["settled_dose_g"])
-            self.label(usage, "grinds", grind["start_utc"], (shot or {}).get("bag"))
+        # Older phone recordings can hold a grind without a start time or a weight.
+        grind = grind if isinstance(grind, dict) else {}
+        began, dose = grind.get("start_utc"), grind.get("settled_dose_g")
+        if began and type(dose) in (int, float) and 5 <= dose <= 500:
+            try:
+                instant(began)
+            except ValueError:
+                return
+            usage["grinds"].setdefault(began, dose)
+            self.label(usage, "grinds", began, (shot or {}).get("bag"))
 
     @staticmethod
     def label(usage, kind, key, bag):
-        brand = (bag or {}).get("brand")
+        brand = bag.get("brand") if isinstance(bag, dict) else None
         if brand:
             usage.setdefault(f"{kind}_brands", {}).setdefault(key, brand)
 

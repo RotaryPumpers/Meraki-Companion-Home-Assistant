@@ -1,14 +1,14 @@
 {
   "domain": "meraki_espresso",
   "name": "Meraki Espresso",
-  "version": "0.4.5",
   "codeowners": [
     "@RotaryPumpers"
   ],
   "config_flow": true,
   "documentation": "https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant",
-  "issue_tracker": "https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant/issues",
+  "integration_type": "device",
   "iot_class": "local_push",
+  "issue_tracker": "https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant/issues",
   "requirements": [],
-  "integration_type": "device"
+  "version": "0.4.5"
 }

@@ -4,6 +4,7 @@ import base64
 import json
 import threading
 import time
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -488,3 +489,9 @@ def test_status_recovers_after_a_dropout(tls, tmp_path):  # noqa: F811
     wait(lambda: recorder.status == "Waiting for a shot")
     recorder.close()
     second.close()
+
+
+def test_manifest_keys_are_in_the_order_home_assistant_wants():
+    root = Path(__file__).parents[2]
+    keys = list(json.loads((root / "custom_components/meraki_espresso/manifest.json").read_text()))
+    assert keys[:2] == ["domain", "name"] and keys[2:] == sorted(keys[2:])

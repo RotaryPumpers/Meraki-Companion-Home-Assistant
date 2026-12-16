@@ -15,9 +15,25 @@ KINDS = ("backflush descale water tank_refill no_water_flow tank_removed group_f
 
 
 def instant(value):
-    if not isinstance(value, str) or not value.endswith("Z"):
-        raise ValueError("Invalid time in the care log")
-    return datetime.fromisoformat(value)
+    """Companion writes times as ...Z or with an offset such as +00:00. Both are fine."""
+    if not isinstance(value, str) or len(value) > 40:
+        raise ValueError("Invalid time")
+    moment = datetime.fromisoformat(value)
+    if moment.tzinfo is None:
+        raise ValueError("Invalid time")
+    return moment
+
+
+def keep_valid(rows, check):
+    """One unreadable entry must not stop the rest. Returns (good entries, number left out)."""
+    good = []
+    for row in rows:
+        try:
+            check(row)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        good.append(row)
+    return good, len(rows) - len(good)
 
 
 def check_care(value):
@@ -26,23 +42,10 @@ def check_care(value):
     events = value["events"]
     if not isinstance(events, list) or len(events) > 100_000:
         raise ValueError("Invalid care log")
-    ids = set()
     for event in events:
-        instant(event["utc"])
-        key, kind, source = event["id"], event["kind"], event.get("source", "manual")
-        if not isinstance(key, str) or len(key) > 100 or key in ids or kind not in KINDS:
-            raise ValueError("Invalid care log entry")
-        if not isinstance(source, str) or len(source) > 24:
-            raise ValueError("Invalid care log entry")
-        ids.add(key)
-        if kind == "backflush":
-            cycles = event["cycles"]
-            if type(cycles) is not int or cycles < 1 or (cycles > 2 and source != "auto"):
-                raise ValueError("Invalid backflush entry")
-        if kind == "water":
-            if not 0 < number(event["amount_l"], 0, 100, "water amount"):
-                raise ValueError("Check the water amount")
-            text(event.get("product"), 80, "water additive")
+        check_event(event)
+    if len({event["id"] for event in events}) != len(events):
+        raise ValueError("Invalid care log entry")
     check_profile(value["profile"])
     reminder = value["reminders"]["backflush"]
     number(reminder["days"], 1, 365, "reminder days")
@@ -50,6 +53,23 @@ def check_care(value):
     if not isinstance(value["health"], list):
         raise ValueError("Invalid care log")
     return value
+
+
+def check_event(event):
+    instant(event["utc"])
+    key, kind, source = event["id"], event["kind"], event.get("source", "manual")
+    if not isinstance(key, str) or len(key) > 100 or kind not in KINDS:
+        raise ValueError("Invalid care log entry")
+    if not isinstance(source, str) or len(source) > 24:
+        raise ValueError("Invalid care log entry")
+    if kind == "backflush":
+        cycles = event["cycles"]
+        if type(cycles) is not int or cycles < 1 or (cycles > 2 and source != "auto"):
+            raise ValueError("Invalid backflush entry")
+    if kind == "water":
+        if not 0 < number(event["amount_l"], 0, 100, "water amount"):
+            raise ValueError("Check the water amount")
+        text(event.get("product"), 80, "water additive")
 
 
 def check_profile(data):
@@ -78,6 +98,27 @@ def check_usage(value):
     return value
 
 
+def salvage_care(value):
+    """Check an imported care log, leaving out single entries that cannot be read."""
+    events, skipped = keep_valid(value["events"], check_event)
+    unique = {event["id"]: event for event in events}
+    care = dict(value, events=list(unique.values()))
+    return check_care(care), skipped
+
+
+def salvage_usage(value):
+    value, skipped = copy.deepcopy(value), 0
+    for key, low, high in (("brews", 1, 1), ("grinds", 5, 500)):
+
+        def check(item, low=low, high=high):
+            instant(item[0])
+            number(item[1], low, high, "totals")
+
+        good, lost = keep_valid(list(value[key].items()), check)
+        value[key], skipped = dict(good), skipped + lost
+    return check_usage(value), skipped
+
+
 def check_heat(value):
     if not isinstance(value, dict) or not value.get("points"):
         raise ValueError("Invalid warm-up")
@@ -89,6 +130,10 @@ def check_heat(value):
     if value.get("utc"):
         instant(value["utc"])
     return value
+
+
+def newer(a, b):
+    return bool(a) and (not b or instant(a) > instant(b))
 
 
 class Care:
@@ -206,13 +251,13 @@ class Care:
                 for utc, edit in merged.get(f"{key}_brand_corrections", {}).items():
                     merged.setdefault(f"{key}_brands", {})[utc] = edit["brand"]
             # Companion decides when a new machine starts. Keep whichever list is newer.
-            if usage.get("periods_updated_utc", "") > merged.get("periods_updated_utc", ""):
+            if newer(usage.get("periods_updated_utc"), merged.get("periods_updated_utc")):
                 for key in ("machine_periods", "undone_period_ends", "periods_updated_utc"):
                     merged.pop(key, None)
                     if key in usage:
                         merged[key] = usage[key]
             self.save_usage(merged)
-        if heat and (heat.get("utc") or "") > (self.heat.utc or ""):
+        if heat and newer(heat.get("utc"), self.heat.utc):
             self.heat = Heat(heat)
             write(self.heat_file, self.heat.saved())
 

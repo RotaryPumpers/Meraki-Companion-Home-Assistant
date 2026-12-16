@@ -532,7 +532,7 @@ $('import-file').onchange = async event => {
     for (let i = 0; i < parts; i++) { result.textContent = 'Copying… ' + Math.round(i / parts * 100) + '%'; await send('import-part?part=' + i, file.slice(i * size, (i + 1) * size), 60000); }
     result.textContent = 'Sorting it out…';
     const r = await send('import', undefined, 300000), got = [many(r.shots, 'new shot'), many(r.recipes, 'new recipe'), r.care ? 'your Care history' : ''].filter(Boolean);
-    result.textContent = 'Done. Brought in ' + got.join(', ') + '.' + (r.known ? ' ' + many(r.known, 'shot') + ' were already here.' : '') + (r.skipped ? ' ' + many(r.skipped, 'shot') + ' could not be read and were skipped.' : '');
+    result.textContent = 'Done. Brought in ' + got.join(', ') + '.' + (r.known ? ' ' + many(r.known, 'shot') + ' were already here.' : '') + (r.skipped ? ' ' + many(r.skipped, 'shot') + ' could not be read and were skipped.' : '') + (r.problems.length ? ' Left out because it could not be read: ' + r.problems.join(', ') + '.' : '');
     stamp = ''; homeIndex = 0; await load(); care = await read('care'); renderCare();
   } catch (error) { result.textContent = 'Nothing finished importing: ' + error.message; }
   finally { busy = false; render(); }

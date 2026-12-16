@@ -119,7 +119,7 @@ async def test_http_push_transport(aiohttp_server, socket_enabled):
     server = await aiohttp_server(app)
     async with aiohttp.ClientSession() as session:
         client = AppClient(session, str(server.make_url("")).rstrip("/"), "synthetic")
-        assert (await client.state())["version"] == "0.4.0"
+        assert (await client.state())["version"] == "0.4.1"
         await client.action("start")
         pushed = [data async for data in client.events()]
         assert pushed == [STATE]

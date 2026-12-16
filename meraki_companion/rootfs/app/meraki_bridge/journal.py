@@ -12,6 +12,8 @@ from .library import bag_snapshot, clean_recipe, write_bytes
 
 MAX_FILE = 8_000_000
 SNAPSHOT_ONLY = ("record_background", "record_photo")
+# Left behind on import: large screen pictures, and the machine identity in very old recordings.
+NOT_IMPORTED = ("screen_capture", "device_identity")
 
 
 def finite(value):
@@ -92,7 +94,7 @@ def read_companion(shot):
     rows = shot["samples"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 2000:
         raise ValueError("Invalid shot readings")
-    clean = {k: v for k, v in shot.items() if k != "screen_capture"}
+    clean = {k: v for k, v in shot.items() if k not in NOT_IMPORTED}
     clean["samples"] = []
     bounds = shot.get("start_bounds") or [rows[0]["uptime"]] * 2
     start, samples = bounds[1], []
@@ -273,7 +275,8 @@ class Journal:
 
     def add_imported(self, clean, summary):
         key = self.name(summary["start_utc"])
-        if any(s.get("start_utc") == summary["start_utc"] for s in self.shots.values()):
+        began = instant(summary["start_utc"])
+        if any(s.get("start_utc") and instant(s["start_utc"]) == began for s in self.shots.values()):
             return None
         lines = (dict(type="companion", shot=clean), summary)
         data = b"".join(json.dumps(x, allow_nan=False).encode() + b"\n" for x in lines)

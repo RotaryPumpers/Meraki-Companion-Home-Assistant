@@ -18,8 +18,12 @@ def render_png(shot):
     text(28, 24, "Meraki Shot Graph - Home Assistant", 36)
     last = shot["samples"][-1]
     for x, title, value in [
-        (28, "Brew time", f"{shot.get('stop_elapsed', last[0]):.1f} s"),
-        (606, "Cup weight", f"{shot.get('settled_yield', last[1]):.1f} g"),
+        (28, "Brew time", f"{last[0] if shot.get('stop_elapsed') is None else shot['stop_elapsed']:.1f} s"),
+        (
+            606,
+            "Cup weight",
+            f"{last[1] if shot.get('settled_yield') is None else shot['settled_yield']:.1f} g",
+        ),
     ]:
         draw.rounded_rectangle((x, 95, x + 566, 170), radius=12, fill="#e0e9e2")
         text(x + 15, 104, title, 16, muted)

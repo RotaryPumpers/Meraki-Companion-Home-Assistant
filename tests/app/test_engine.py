@@ -295,15 +295,74 @@ def test_bad_import_changes_nothing(tmp_path):
         {},
         "text",
         dict(format="meraki-companion-backup-v9", shots=[]),
-        dict(good, photos={"0" * 64: "AAAA"}),
-        dict(good, recipes=[recipe(dose_g=-1)]),
-        dict(format=backup.FULL, recipes=good, bags=[], care={"version": 2}),
+        dict(good, version=2),
+        dict(format=backup.FULL, recipes={"format": "other"}),
     ):
         with pytest.raises((ValueError, KeyError)):
             recorder.import_backup(bad)
     assert recorder.catalog()["recipes"] == [] and recorder.history() == []
     result = recorder.import_backup([dict(start_utc="bad", samples=[]), {"samples": 3}])
     assert (result["shots"], result["skipped"]) == (0, 2)
+
+
+def test_unfinished_phone_shot_has_a_picture_and_no_identity(tmp_path):
+    rows = [dict(uptime=10 + i / 2, weight_g=i / 4, registers=[7] * 112) for i in range(12)]
+    shot = dict(start_utc="2026-10-28T15:00:00Z", samples=rows, device_identity="secret", complete=False)
+    recorder = Recorder(None, 1, {}, tmp_path / "shots")
+    assert recorder.import_backup([shot])["shots"] == 1
+    assert recorder.image(recorder.history()[0]["id"]).startswith(b"\x89PNG")
+    exported = recorder.export_backup()["shots"][0]
+    assert "device_identity" not in exported and not any(exported["samples"][0]["registers"][80:104])
+
+
+def test_import_accepts_offset_times_and_skips_only_bad_entries(tmp_path):
+    at = "2026-10-28T15:00:00.123456+00:00"
+    care = Recorder(None, 1, {}, tmp_path / "empty").export_backup()["care"]
+    care["events"] = [
+        dict(id="one", kind="backflush", cycles=1, utc=at, source="auto"),
+        dict(id="two", kind="descale", utc="2026-11-01T08:00:00-08:00"),
+        dict(id="bad", kind="backflush", cycles="many", utc=at),
+        dict(id="worse", kind="descale", utc=None),
+    ]
+    usage = dict(
+        version=1,
+        brews={at: 1, "2026-11-02T15:00:00Z": 1, "yesterday": 1},
+        grinds={at: 18.1},
+        machine_periods=[dict(start_utc=at, end_utc="2026-11-01T00:00:00Z", shots=1, grinds=1)],
+        periods_updated_utc="2026-11-01T00:00:00Z",
+    )
+    root = dict(
+        format=backup.FULL,
+        shots=[],
+        bags=[BAG, dict(BAG, id="x")],
+        recipes=dict(
+            format="rp-companion-recipes",
+            version=1,
+            recipes=[recipe(), recipe(id="01000000-0000-4000-8000-000000000002", dose_g=-1)],
+            photos={"0" * 64: "AAAA"},
+        ),
+        care=care,
+        usage_totals=usage,
+        last_heat_up=dict(points=[]),
+    )
+    recorder = Recorder(None, 1, {}, tmp_path / "shots")
+    result = recorder.import_backup(root)
+    assert result["recipes"] == 1 and result["care"]
+    assert result["problems"] == [
+        "1 recipe",
+        "the bag photos",
+        "1 bag",
+        "2 entries in your Care history",
+        "1 entry in your totals",
+        "the warm-up graph",
+    ]
+    summary = recorder.care_summary()
+    assert [event["id"] for event in summary["events"]] == ["two", "one"]
+    assert summary["totals"]["shots"] == 1 and summary["totals"]["previous"][0]["shots"] == 1
+    root.update(care={"version": 2}, usage_totals="broken")
+    problems = recorder.import_backup(root)["problems"]
+    assert "your Care history" in problems and "your totals" in problems
+    assert Recorder(None, 1, {}, tmp_path / "shots").care_summary() == summary
 
 
 def test_web_edits_uploads_and_downloads(tmp_path):

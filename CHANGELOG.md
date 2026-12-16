@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Fix importing phone backups with times written as +00:00.
+- An entry that cannot be read is left out and named, instead of stopping the import.
+
 ## 0.4.0
 
 First version in this repository. The App and the integration now share one version.

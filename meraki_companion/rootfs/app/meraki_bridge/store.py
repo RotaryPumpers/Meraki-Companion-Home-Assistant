@@ -526,6 +526,7 @@ class Recorder:
                 recipes=recipes,
                 bags=len(parts["bags"]),
                 care=bool(parts["care"]),
+                problems=parts["problems"],
             )
 
     def export_backup(self):

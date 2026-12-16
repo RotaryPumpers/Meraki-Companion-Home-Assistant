@@ -1,4 +1,4 @@
-"""The App's one listener and everything it saves. It only ever reads the machine."""
+"""The App's one listener and everything it saves. Recording only ever reads the machine."""
 
 import copy
 import json
@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import __version__, backup
@@ -26,6 +27,7 @@ UNPAIRED = "Not paired yet"
 READY = "Ready to record"
 BUSY = "Machine busy (is the phone app connected?) or pairing rejected"
 UNAVAILABLE = "Connection busy or unavailable"
+ACTIVE = {"grinding", "taring", "brewing", "settling", "steaming", "hot_water", "cleaning", "busy"}
 START_LIMIT = 600
 # Readings kept in memory so that a shot's file also holds the grind before it.
 LEAD_IN = 360
@@ -145,6 +147,8 @@ class Recorder:
         self.reviews = read(self.reviews_file, {})
         self.journal, self.library, self.care = Journal(directory), Library(directory), Care(directory)
         self.session = self.worker = None
+        # While another task has the machine, the listener keeps off.
+        self.paused, self.release = False, 2
         self.retries, self.backoff = 3, (2, 4, 8, 15, 30)
         self.settle = {}
         self.stopping = threading.Event()
@@ -164,7 +168,7 @@ class Recorder:
         return bool(self.settings.get("stay"))
 
     def pair(self, data):
-        """Save a scanned pairing. Machine settings are never touched."""
+        """Save a pairing. Machine settings are never touched."""
         if self.pairing_file is None:
             raise ValueError("Pairing is set in the App configuration")
         auth = check_pairing(data)
@@ -175,14 +179,48 @@ class Recorder:
                 raise ValueError("Disconnect first")
             write(self.pairing_file, dict(auth, host=host))
             self.host, self.auth = host, auth
-            if self.status == UNPAIRED:
+            if self.status in (UNPAIRED, BUSY):
                 self.status = READY
+
+    def unpair(self):
+        """After Companion was removed from the machine, its pairing opens nothing."""
+        with self.lock:
+            self.settings = dict(self.settings, stay=False)
+            write(self.settings_file, self.settings)
+            if self.pairing_file:
+                self.pairing_file.unlink(missing_ok=True)
+            self.auth, self.status = {}, UNPAIRED
+
+    @contextmanager
+    def away(self):
+        """Lets another task have the machine, then picks the recording up again."""
+        with self.lock:
+            if self.paused:
+                raise ValueError("The machine is busy with another task")
+            if self.brew is not None or self.phase in ACTIVE:
+                raise ValueError("Wait until the machine has finished")
+            self.paused, session, worker = True, self.session, self.worker
+            if session:
+                session.disconnect()
+        try:
+            if session:
+                worker.join(timeout=15)
+                if worker.is_alive():
+                    raise ValueError("Recording did not stop. Try again in a moment")
+                # The machine needs a moment to notice that the listener left.
+                time.sleep(self.release)
+            yield
+        finally:
+            with self.lock:
+                self.paused = False
+                if session or self.stay:
+                    self.start()
 
     # Listening ---------------------------------------------------------------
 
     def start(self):
         with self.lock:
-            if self.session or not self.paired() or self.stopping.is_set():
+            if self.session or self.paused or not self.paired() or self.stopping.is_set():
                 return False
             session = self.session = Session(self)
             self.samples, self.brew, self.grind = [], None, None

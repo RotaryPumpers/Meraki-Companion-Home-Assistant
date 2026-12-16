@@ -15,7 +15,7 @@ function el(tag, props = {}, ...children) {
     else if (key.startsWith('aria') || key.startsWith('data')) node.setAttribute(key.replace(/[A-Z]/g, c => '-' + c.toLowerCase()), value);
     else node[key] = value;
   }
-  node.append(...children.filter(c => c != null && c !== ''));
+  node.append(...children.filter(c => c != null && c !== '' && c !== false));
   return node;
 }
 const num = (value, unit = '', digits = 1) => Number.isFinite(value) ? value.toFixed(digits) + unit : '—';
@@ -46,6 +46,10 @@ async function send(name, body, timeout = 15000) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Error(data.error || 'That could not be done right now.');
   return data;
+}
+async function upload(file, progress) {
+  const size = 2 * 1024 * 1024, parts = Math.max(1, Math.ceil(file.size / size));
+  for (let i = 0; i < parts; i++) { progress(Math.round(i / parts * 100)); await send('import-part?part=' + i, file.slice(i * size, (i + 1) * size), 60000); }
 }
 async function act(name, body, done = '') {
   if (busy) return false;
@@ -240,7 +244,8 @@ function render() {
   $('status').textContent = !online ? 'Connecting to the App' : state.paired === false ? 'Not paired yet' : state.recording || !/^(Shot saved|Disconnected)$/.test(state.status || '') ? state.status : 'Ready to record';
   const alert = !fresh ? '' : live.tank_missing ? 'The water tank is out.' : live.no_flow ? 'The machine reports no water flow.' : live.water_low ? 'The water tank is low.' : live.error ? 'The machine reports error E1 · 0x' + live.error.toString(16).toUpperCase().padStart(4, '0') + '.' : '';
   $('alert').textContent = alert; $('alert').hidden = !alert;
-  const off = busy || !online;
+  const off = busy || !online || !!state.tasks?.job?.running;
+  renderTask();
   if (view === 'home') renderHome();
   if (view === 'live') {
     liveScene();
@@ -259,20 +264,20 @@ function render() {
   if (view === 'care') renderCareLive();
   if (view === 'settings') {
     $('pair-card').hidden = !connection; $('integration-info').hidden = !connection; $('pair-pick').hidden = !connection?.can_pair;
-    $('pair-state').textContent = state.paired === false ? 'Not paired yet.' : 'Paired. Pick a new code only if you reinstalled Companion on the machine.';
-    $('pair-choose').disabled = off || state.recording; $('import-choose').disabled = off;
+    $('import-choose').disabled = off;
+    renderMachine(off);
     $('version').textContent = state.version ? 'Meraki Companion for Home Assistant ' + state.version : '';
   }
 }
 function renderLiveRecipe() {
-  const recipe = catalog.recipes.find(r => r.id === catalog.selected), box = $('live-recipe'), key = JSON.stringify([recipe, bagOf(recipe), shots.length, new Date().getDate()]);
+  const recipe = catalog.recipes.find(r => r.id === catalog.selected), box = $('live-recipe'), key = JSON.stringify([canApply(), recipe, bagOf(recipe), shots.length, new Date().getDate()]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   const pick = el('button', {onclick: () => show('recipes')}, recipe ? 'Change' : 'Choose a recipe');
   if (!recipe) { box.replaceChildren(el('div', {}, el('div', {class: 'bar'}, el('p', {class: 'muted'}, 'No recipe chosen for the next shot'), pick))); return; }
   const facts = el('div', {class: 'facts'});
   facts.append(...recipeFacts(recipe).map(([name, value]) => el('div', {}, el('span', {}, name), el('strong', {}, value))));
-  const info = el('div', {}, el('div', {class: 'bar'}, el('div', {}, el('h2', {}, recipe.name), el('p', {class: 'muted'}, beanName(bagOf(recipe)) || 'No bag set')), pick), facts, el('p', {class: 'muted'}, beanLines(recipe).join(' · ')));
+  const info = el('div', {}, el('div', {class: 'bar'}, el('div', {}, el('h2', {}, recipe.name), el('p', {class: 'muted'}, beanName(bagOf(recipe)) || 'No bag set')), el('div', {class: 'row'}, canApply() && el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine'), pick)), facts, el('p', {class: 'muted'}, beanLines(recipe).join(' · ')));
   if (recipe.notes) info.append(el('p', {class: 'muted pre notes'}, recipe.notes));
   box.replaceChildren(photo(recipe), info);
 }
@@ -315,9 +320,9 @@ function renderRecipes() {
   info.append(el('p', {class: 'muted'}, beanName(bag) || 'No bag set'), el('h2', {}, recipe.name), facts, el('h3', {}, 'Beans'));
   info.append(el('p', {class: 'muted pre'}, beans.join('\n')));
   if (recipe.notes) info.append(el('h3', {}, 'Notes'), el('p', {class: 'muted pre'}, recipe.notes));
-  const chosen = catalog.selected === recipe.id, use = el('button', {class: 'primary'}, chosen ? '✓ Labels your next shot' : 'Use for next shot');
-  use.onclick = async () => { if (await act('recipe-select', {id: chosen ? null : recipe.id}, chosen ? 'No recipe selected' : 'Your next shot will be saved with ' + recipe.name + '. Set the machine to match.')) await load(); };
-  info.append(el('div', {class: 'row gap-top'}, use, el('button', {onclick: () => edit(recipe)}, 'Edit')));
+  const chosen = catalog.selected === recipe.id, use = el('button', {}, chosen ? '✓ Labels your next shot' : 'Use for next shot');
+  use.onclick = async () => { if (await act('recipe-select', {id: chosen ? null : recipe.id}, chosen ? 'No recipe selected' : 'Your next shot will be saved with ' + recipe.name + '.')) await load(); };
+  info.append(el('div', {class: 'row gap-top'}, canApply() && el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine'), use, el('button', {onclick: () => edit(recipe)}, 'Edit')));
   $('recipe-main').replaceChildren(el('div', {class: 'card featured'}, photo(recipe), info));
   if (rows.length > 1) for (const r of rows) {
     const card = el('button', {ariaPressed: r === recipe}, photo(r), el('div', {}, el('strong', {}, r.name), el('br'), el('span', {class: 'muted'}, plain(r.dose_g) + ' g → ' + range(r.yield_g, r.yield_max_g, ' g') + (r.id === catalog.selected ? ' · next' : ''))));
@@ -560,14 +565,80 @@ $('pair-file').onchange = async event => {
   } catch (error) { message(error.message); }
 };
 
+// The machine: pairing, software, setup and recipes. Each starts here, with a button ----------
+// Only the App's own page gets tasks. Elsewhere these buttons never show.
+const canApply = () => !!state.tasks && state.paired !== false;
+async function task(name, body = {}) {
+  if (await act('task/' + name, body)) { window.scrollTo({top: 0, behavior: still.matches ? 'auto' : 'smooth'}); refreshNow(); return true; }
+  return false;
+}
+function renderTask() {
+  const job = state.tasks?.job, change = state.tasks?.change, running = !!job?.running;
+  $('task').hidden = !job || (!!change && !running && !job.ok); $('task').classList.toggle('bad', !!job && !running && !job.ok);
+  if (job) {
+    $('task-text').textContent = job.text + (running && !/[.…]$/.test(job.text) ? '…' : ''); $('task-close').hidden = running; $('task-bar').hidden = !running;
+    $('task-bar').classList.toggle('waiting', job.part == null); $('task-bar').firstElementChild.style.width = (job.part ?? 0) * 100 + '%';
+  }
+  $('change').hidden = !change || running;
+  if (change) { $('change-title').textContent = change.name + ' was not finished'; $('change-text').textContent = change.text || ''; $('change-check').hidden = !change.can_check; }
+  $('change-check').disabled = $('change-done').disabled = busy || !online;
+}
+function renderMachine(off) {
+  const tasks = state.tasks, paired = state.paired !== false, soft = tasks?.software || {}, job = tasks?.job;
+  $('pair-state').textContent = paired ? 'Paired. Press Pair with this machine again if Companion was newly installed on it. Your phone stays paired.' : 'Not paired yet. Companion must already be on the machine. If it is still stock, use Set up your Meraki below.';
+  $('pair-choose').disabled = off || state.recording;
+  $('software-card').hidden = !tasks || !paired; $('setup-card').hidden = !tasks || !connection?.can_pair; $('startup-backup').hidden = !soft.backup;
+  if (!tasks) { $('find').hidden = $('pair').hidden = true; return; }
+  if (tasks.host && !$('host').dataset.set) { $('host').value = tasks.host; $('host').dataset.set = '1'; }
+  for (const id of ['find', 'pair', 'look', 'update', 'remove', 'kit-choose', 'check']) $(id).disabled = off;
+  const found = job?.kind === 'find' && job.found || [], mark = found.join();
+  if ($('found').dataset.key !== mark) {
+    $('found').dataset.key = mark;
+    $('found').replaceChildren(...found.map(host => el('button', {type: 'button', onclick: () => { $('host').value = host; $('host').dataset.set = '1'; $('found').replaceChildren(); $('found').dataset.key = ''; task('clear'); }}, 'Use ' + host)));
+    if (found.length === 1) { $('host').value = found[0]; $('host').dataset.set = '1'; }
+  }
+  $('software-state').textContent = soft.version ? soft.version + (soft.free_mb != null ? ' · ' + soft.free_mb + ' MB free' : '') + (soft.update ? ' · ' + soft.update + ' is ready' : '') : 'Check what your machine has, and whether something newer is out.';
+  $('update').hidden = !soft.update; $('look').classList.toggle('primary', !soft.update);
+  $('kit-state').textContent = soft.can_install ? 'Ready: ' + soft.package : soft.package ? soft.package + ' can update a machine, but not set one up.' : 'Pick the Meraki machine setup file, or leave this and Check this machine looks for it online.';
+  const checked = job?.kind === 'check' && !job.running && job.ok && job.found?.[0] === $('host').value.trim();
+  if (checked) setupHost = job.found[0];
+  const ready = !!setupHost && setupHost === $('host').value.trim();
+  $('check-state').textContent = ready ? '✓ Can be set up' : '';
+  $('install').disabled = off || !ready || !soft.can_install || !$('tick-label').checked || !$('tick-board').checked;
+}
+let setupHost = '';
+const hostNow = () => $('host').value.trim();
+$('find').onclick = () => task('find');
+$('pair').onclick = () => task('pair', {host: hostNow()});
+$('look').onclick = () => task('look');
+$('update').onclick = () => ask('Update the machine to ' + state.tasks.software.update + '?', 'Leave the machine on and idle. If the new version does not pass its own checks, the machine goes back to the one it has.', 'Update', () => task('update'));
+$('remove').onclick = () => ask('Remove Companion from the machine?', 'This puts the stock startup back and removes Companion\'s files from the machine. Your phone and Home Assistant can no longer connect to it. Your shots, recipes and Care stay here.', 'Continue', () => ask('Are you sure?', 'The machine goes back to stock. To use Companion again, you would set it up from the start.', 'Remove', () => task('remove', {confirm: 'remove'})));
+$('check').onclick = () => { setupHost = ''; task('check', {host: hostNow()}); };
+$('tick-label').onchange = $('tick-board').onchange = $('host').oninput = () => render();
+$('install').onclick = () => ask('Set up this machine?', 'Companion will be put on the machine at ' + setupHost + '. Leave it on and idle. If a step does not check out, setup stops and puts stock startup back.', 'Set it up', () => task('install', {host: setupHost, label: $('tick-label').checked, board: $('tick-board').checked}));
+$('kit-choose').onclick = () => $('kit-file').click();
+$('kit-file').onchange = async event => {
+  const file = event.target.files[0]; event.target.value = ''; if (!file || busy) return;
+  busy = true; render();
+  try { await upload(file, part => { $('kit-state').textContent = 'Copying… ' + part + '%'; }); const r = await send('software', undefined, 60000); message('Checked and genuine: ' + r.version, true); }
+  catch (error) { message(error.message); }
+  finally { busy = false; refreshNow(); }
+};
+$('task-close').onclick = async () => { try { await send('task/clear'); } catch { /* Shown again on the next look. */ } refreshNow(); };
+$('change-check').onclick = () => task('result');
+$('change-done').onclick = () => ask('Did you check the machine?', 'Compare its temperature, yield, dose and pre-infusion with what you want. Then you can put a recipe on it again.', 'Yes, I checked', () => task('checked'));
+function applyRecipe(recipe) {
+  const mode = recipe.preinfusion_mode, rows = [['Temperature', plain(recipe.brew_c) + ' °C'], ['Yield', plain(recipe.yield_g) + ' g'], ['Dose', plain(recipe.dose_g) + ' g'], ['Pre-infusion', mode === 'on' ? 'On' : mode === 'off' ? 'Off' : 'Left as it is']];
+  open('Put ' + recipe.name + ' on the machine?', el('div', {class: 'plan'}, ...rows.map(([name, value]) => el('div', {}, el('span', {}, name), el('strong', {}, value)))), el('p', {class: 'muted'}, 'Leave the machine idle on its Home screen. It changes one setting at a time and checks each one, so this can take a few minutes. It never grinds or brews. Set the grinder to ' + recipe.grind + ' by hand.'), el('div', {class: 'row gap-top'}, el('button', {class: 'primary', onclick: () => { close(); task('apply', {id: recipe.id}); }}, 'Put on machine'), cancel()));
+}
+
 // Import -------------------------------------------------------------------------------
 $('import-choose').onclick = () => $('import-file').click();
 $('import-file').onchange = async event => {
   const file = event.target.files[0], result = $('import-result'); event.target.value = ''; if (!file || busy) return;
   busy = true; render();
   try {
-    const size = 2 * 1024 * 1024, parts = Math.max(1, Math.ceil(file.size / size));
-    for (let i = 0; i < parts; i++) { result.textContent = 'Copying… ' + Math.round(i / parts * 100) + '%'; await send('import-part?part=' + i, file.slice(i * size, (i + 1) * size), 60000); }
+    await upload(file, part => { result.textContent = 'Copying… ' + part + '%'; });
     result.textContent = 'Sorting it out…';
     const r = await send('import', undefined, 300000), got = [many(r.shots, 'new shot'), many(r.recipes, 'new recipe'), many(r.notes, 'shot') + ' with notes or a favourite', r.care ? 'your Care history' : ''].filter(Boolean);
     result.textContent = 'Done. Brought in ' + got.join(', ') + '.' + (r.known ? ' ' + many(r.known, 'shot') + ' were already here.' : '') + (r.skipped ? ' ' + many(r.skipped, 'shot') + ' could not be read and were skipped.' : '') + (r.problems.length ? ' Left out because it could not be read: ' + r.problems.join(', ') + '.' : '');
@@ -601,10 +672,11 @@ async function refresh() {
     const before = state; state = await read('state'); online = true;
     const mark = state.count + '|' + state.last_saved;
     if (mark !== stamp) { stamp = mark; await load(); care = await read('care'); renderCare(); }
+    if (before.tasks?.job?.running && !state.tasks?.job?.running) await load();
     if (before.last_saved !== undefined && state.last_saved && before.last_saved !== state.last_saved) homeIndex = 0;
     if (view === 'care' && state.recording && Date.now() - careAt > (heatZero === null ? 5000 : 2000) && !$('dialog').open) { careAt = Date.now(); care = await read('care'); renderCare(); }
   } catch { online = false; }
-  render(); timer = setTimeout(refresh, document.hidden ? 5000 : state.recording ? 500 : 1500);
+  render(); timer = setTimeout(refresh, document.hidden ? 5000 : state.recording || state.tasks?.job?.running ? 500 : 1500);
 }
 const refreshNow = () => refresh();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

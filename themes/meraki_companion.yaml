@@ -1,0 +1,57 @@
+# The Companion look for all of Home Assistant: sage, white cards and copper.
+Meraki Companion:
+  modes:
+    light:
+      # Base
+      primary-color: "#206951"
+      accent-color: "#b0591a"
+      primary-background-color: "#eef3ef"
+      secondary-background-color: "#e0e9e2"
+      card-background-color: "#ffffff"
+      clear-background-color: "#eef3ef"
+      primary-text-color: "#192b24"
+      secondary-text-color: "#4f6258"
+      disabled-text-color: "#8b9a91"
+      text-primary-color: "#ffffff"
+      divider-color: "#c7d3cc"
+      outline-color: "#c7d3cc"
+      ha-color-primary-40: "#206951"
+      # Top bar
+      app-header-background-color: "#eef3ef"
+      app-header-text-color: "#192b24"
+      app-header-selection-bar-color: "#206951"
+      # Sidebar
+      sidebar-background-color: "#e0e9e2"
+      sidebar-menu-button-background-color: "#e0e9e2"
+      sidebar-menu-button-text-color: "#192b24"
+      sidebar-text-color: "#192b24"
+      sidebar-icon-color: "#4f6258"
+      sidebar-selected-text-color: "#206951"
+      sidebar-selected-icon-color: "#206951"
+      # Cards
+      ha-card-border-radius: 18px
+      ha-card-border-color: "#c7d3cc"
+      ha-card-border-width: 1px
+      ha-card-box-shadow: none
+      ha-dialog-border-radius: 18px
+      # States
+      state-icon-color: "#4f6258"
+      state-active-color: "#b0591a"
+      state-light-active-color: "#b0591a"
+      state-switch-active-color: "#206951"
+      success-color: "#206951"
+      warning-color: "#b0591a"
+      error-color: "#9e3531"
+      info-color: "#206951"
+      # Controls
+      input-fill-color: "#ffffff"
+      input-idle-line-color: "#b5c4ba"
+      input-ink-color: "#192b24"
+      input-label-ink-color: "#4f6258"
+      switch-checked-color: "#206951"
+      slider-color: "#206951"
+      # Graphs
+      graph-color-1: "#206951"
+      graph-color-2: "#b0591a"
+      graph-color-3: "#4f6258"
+      graph-color-4: "#8f5520"

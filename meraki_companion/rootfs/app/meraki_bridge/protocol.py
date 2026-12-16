@@ -1,4 +1,4 @@
-"""Pinned Secure Link client. No machine settings or UART access."""
+"""Pinned Secure Link client. Reads only; settings and software have their own modules."""
 
 import hashlib
 import hmac
@@ -101,8 +101,8 @@ def decode(row, seq, previous):
 
 
 @contextmanager
-def secure_link(host, port, auth, attach):
-    """Open one recording connection. Yields (metadata line, sample iterator)."""
+def pinned(host, port, auth, attach=lambda connection: None, timeout=20):
+    """An encrypted connection to the paired machine, checked before anything is sent."""
     # Exact leaf pin authenticates the endpoint before sending the pairing token.
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.check_hostname = False
@@ -116,20 +116,51 @@ def secure_link(host, port, auth, attach):
             if not hmac.compare_digest(actual, auth["certificate_sha256"]):
                 raise ValueError("Meraki certificate does not match pairing")
             connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            connection.settimeout(20)
-            connection.sendall(f"RP/1 {auth['token']}\n".encode("ascii"))
-            with connection.makefile("rb") as stream:
-                first, metadata = read_row(stream)
-                validate_metadata(metadata)
+            connection.settimeout(timeout)
+            yield connection
 
-                def samples():
-                    previous = None
-                    for seq in itertools.count():
-                        line, row = read_row(stream)
-                        sample = decode(row, seq, previous)
-                        yield line, sample
-                        # Reached only after the caller has handled and stored the sample.
-                        connection.sendall(f"ACK {seq}\n".encode("ascii"))
-                        previous = sample.ns
 
-                yield first, samples()
+def read_answer(stream, limit=8192):
+    """One line of JSON, which must be an object."""
+    line = stream.readline(limit + 1)
+    if not line:
+        raise ConnectionError("The machine closed the connection")
+    if len(line) > limit or not line.endswith(b"\n"):
+        raise ValueError("The machine sent an unexpected answer")
+    answer = json.loads(line)
+    if not isinstance(answer, dict):
+        raise ValueError("The machine sent an unexpected answer")
+    return answer
+
+
+def check_link(host, port, auth):
+    """Proves a pairing works. Opens no recording and changes nothing."""
+    with pinned(host, port, auth, timeout=8) as connection:
+        connection.sendall(f"RP-STATE/1 {auth['token']}\n".encode("ascii"))
+        with connection.makefile("rb") as stream:
+            answer = read_answer(stream)
+    if answer.get("ui") not in ("stock", "merakiplus", "unknown") or not answer.get("status"):
+        raise ValueError("The machine sent an unexpected answer")
+    return answer
+
+
+@contextmanager
+def secure_link(host, port, auth, attach):
+    """Open one recording connection. Yields (metadata line, sample iterator)."""
+    with pinned(host, port, auth, attach) as connection:
+        connection.sendall(f"RP/1 {auth['token']}\n".encode("ascii"))
+        with connection.makefile("rb") as stream:
+            first, metadata = read_row(stream)
+            validate_metadata(metadata)
+
+            def samples():
+                previous = None
+                for seq in itertools.count():
+                    line, row = read_row(stream)
+                    sample = decode(row, seq, previous)
+                    yield line, sample
+                    # Reached only after the caller has handled and stored the sample.
+                    connection.sendall(f"ACK {seq}\n".encode("ascii"))
+                    previous = sample.ns
+
+            yield first, samples()

@@ -145,8 +145,13 @@ class Machine:
             self.acks.append(seq)
             if self.period:
                 time.sleep(self.period)
-        while self.hold and not self.stopped.wait(0.05):
-            pass
+        link.settimeout(0.05)
+        while self.hold and not self.stopped.is_set():
+            try:
+                if not link.recv(1):
+                    return
+            except TimeoutError:
+                pass
 
     def close(self):
         self.stopped.set()

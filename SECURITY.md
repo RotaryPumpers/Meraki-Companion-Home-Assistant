@@ -12,7 +12,16 @@ contact, not in a public issue.
 ## How it protects you
 
 - The machine's certificate is checked against your pairing before the token is sent.
-- The App has no code for changing machine settings and does not use Telnet.
+- Recording only reads. Settings, setup, updates and removal run only after a button press in
+  the dashboard. The integration and its token can't do any of them.
+- Pairing and first setup use the machine's own unencrypted setup connection (Telnet) on your
+  network, for that step only. Anyone already on your network could watch that step.
+- Machine software must carry the project's signature before it is sent, and first setup also
+  needs the exact installer it was tested with. The machine checks the signature again.
+- During first setup, port 8097 lends those files to the machine at a random address. Nothing
+  listens there at other times, and you can switch it off in the App's Configuration.
+- The App asks Home Assistant for its own network address. It uses no other Home Assistant
+  access.
 - The dashboard is reachable only through Home Assistant's own sign-in.
 - The connection used by the integration needs its own token and is not opened to your
   network by default.

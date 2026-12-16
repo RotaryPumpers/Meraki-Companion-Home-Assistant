@@ -14,7 +14,9 @@ from zoneinfo import ZoneInfo
 from . import __version__
 from .library import write
 from .protocol import check_pairing, pairing, private_ipv4
+from .software import Shelf
 from .store import Recorder
+from .tasks import Tasks
 from .web import web_server
 
 
@@ -57,8 +59,9 @@ def main():
         api_token = token_path.read_text().strip()
         scan = None if packet or address else args.pairing
         recorder = Recorder(host, 9443, auth, args.shots, scan)
+        tasks = Tasks(recorder, Shelf(Path("/data/software")))
         servers = [
-            web_server("0.0.0.0", 8099, recorder, mode="ingress", api_token=api_token),
+            web_server("0.0.0.0", 8099, recorder, mode="ingress", api_token=api_token, tasks=tasks),
             web_server("0.0.0.0", 8098, recorder, mode="api", api_token=api_token),
         ]
     else:

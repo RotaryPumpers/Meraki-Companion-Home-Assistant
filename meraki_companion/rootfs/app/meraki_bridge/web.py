@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 LOGGER = logging.getLogger(__name__)
 JSON_LIMIT = 64_000
 PART_LIMIT = 4 * 1024 * 1024
-IMPORT_LIMIT = 128 * 1024 * 1024
+IMPORT_LIMIT = 160 * 1024 * 1024
 PAGES = {"": "text/html", "app.css": "text/css", "app.js": "text/javascript", "jsQR.js": "text/javascript"}
 API_ACTIONS = {"start", "disconnect"}
 EDITS = {
@@ -27,6 +27,20 @@ EDITS = {
     "review": "save_review",
     "shot-delete": "shot_delete",
     "care": "care_action",
+}
+
+# Each of these can talk to the machine's setup or settings, and runs only from the dashboard.
+TASKS = {
+    "task/find": "find",
+    "task/pair": "pair",
+    "task/look": "look",
+    "task/update": "update",
+    "task/remove": "remove",
+    "task/check": "check",
+    "task/install": "install",
+    "task/apply": "apply",
+    "task/result": "result",
+    "task/checked": "checked",
 }
 
 
@@ -54,13 +68,9 @@ class Upload:
         with self.lock:
             if self.file is None:
                 raise ValueError("Choose the backup file again")
-            try:
-                self.file.seek(0)
-                return json.load(self.file)
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                raise ValueError("This is not a Companion backup") from None
-            finally:
-                self.close()
+            file, self.file = self.file, None
+        file.seek(0)
+        return file
 
     def close(self):
         if self.file:
@@ -69,7 +79,15 @@ class Upload:
 
 
 def web_server(
-    host, port, recorder, key=None, *, mode="standalone", api_token=None, ingress_peer="172.30.32.2"
+    host,
+    port,
+    recorder,
+    key=None,
+    *,
+    mode="standalone",
+    api_token=None,
+    ingress_peer="172.30.32.2",
+    tasks=None,
 ):
     if mode not in {"standalone", "ingress", "api"}:
         raise ValueError("Invalid server mode")
@@ -98,13 +116,17 @@ def web_server(
                 return hmac.compare_digest(supplied, "Bearer " + api_token)
             return self.path.startswith(prefix)
 
+        def state(self):
+            # Addresses and tasks stay on the dashboard. The integration never sees them.
+            return dict(recorder.payload(), tasks=tasks.state()) if tasks else recorder.payload()
+
         def do_GET(self):
             if not self.allowed():
                 self.respond(403, b"Forbidden", "text/plain")
                 return
             path = urlsplit(self.path).path.removeprefix(prefix)
             if path == "state":
-                self.json(200, recorder.payload())
+                self.json(200, self.state())
             elif path == "events":
                 self.events()
             elif mode == "api":
@@ -122,6 +144,9 @@ def web_server(
                 url = f"http://{socket.gethostname()}:8098"
                 can_pair = recorder.pairing_file is not None
                 self.json(200, {"api_url": url, "api_token": api_token, "can_pair": can_pair})
+            elif path == "export/startup" and tasks and tasks.backup.exists():
+                name = {"Content-Disposition": 'attachment; filename="meraki-stock-startup-backup.sh"'}
+                self.respond(200, tasks.backup.read_bytes(), "application/octet-stream", name)
             elif path == "export/backup":
                 self.download("meraki-companion-backup", recorder.export_backup())
             elif path == "export/recipes":
@@ -155,6 +180,11 @@ def web_server(
                     or self.headers.get("X-Meraki-Action") != action
                 ):
                     self.respond(403, b"Forbidden", "text/plain")
+                    return
+            if action in TASKS or action in ("software", "task/clear"):
+                # A page elsewhere can't add this header, so it can't press these buttons.
+                if tasks is None or self.headers.get("X-Meraki-Action") != action:
+                    self.missing()
                     return
             if (mode == "api" and action not in API_ACTIONS) or (action == "pair" and mode != "ingress"):
                 self.missing()
@@ -200,8 +230,21 @@ def web_server(
                 return True, None
             if action == "import":
                 self.body(0)
-                return True, recorder.import_backup(upload.take())
-            if action not in {*EDITS, "pair", "stay"}:
+                with upload.take() as file:
+                    try:
+                        data = json.load(file)
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        raise ValueError("This is not a Companion backup") from None
+                return True, recorder.import_backup(data)
+            if action == "software":
+                self.body(0)
+                with upload.take() as file:
+                    return True, tasks.take(file)
+            if action == "task/clear":
+                self.body(0)
+                tasks.clear()
+                return True, None
+            if action not in {*EDITS, *TASKS, "pair", "stay"}:
                 return None, None
             data = json.loads(self.body(JSON_LIMIT))
             if not isinstance(data, dict):
@@ -210,6 +253,8 @@ def web_server(
                 recorder.pair(data)
             elif action == "stay":
                 recorder.set_stay(data.get("on"))
+            elif action in TASKS:
+                getattr(tasks, TASKS[action])(data)
             else:
                 getattr(recorder, EDITS[action])(data)
             return True, None
@@ -239,7 +284,7 @@ def web_server(
                 # Finite streams allow a backup, restart or browser closure to drain workers.
                 until = time.monotonic() + 60
                 while time.monotonic() < until and not self.server.stopping.is_set():
-                    data = json.dumps(recorder.payload(), allow_nan=False)
+                    data = json.dumps(self.state(), allow_nan=False)
                     if data != previous:
                         self.wfile.write(b"data: " + data.encode() + b"\n\n")
                         self.wfile.flush()

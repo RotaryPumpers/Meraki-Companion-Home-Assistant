@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- Pair with this machine: one button, no code to scan. Your phone stays paired.
+- Put on machine: sends a recipe's temperature, yield, dose and pre-infusion to the machine,
+  one at a time, and checks each one. A lost answer is never sent again.
+- Machine software: see the installed version, update it, or remove Companion and go back to stock.
+- Set up your Meraki: the first installation, straight from Home Assistant (US 110 V, display 1.1.1-70).
+- Recording steps aside for these and picks up again afterwards.
+
 ## 0.4.5
 
 - The warm-up graph has one centered count in seconds, running live while the machine heats.

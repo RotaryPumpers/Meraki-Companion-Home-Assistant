@@ -14,14 +14,18 @@ connected with the machine's manufacturer.
   brewing, with a ring that closes on your target. Cup weight and flow beside it.
 - **Shots.** Every shot is saved with its curve, weighed dose, recipe and beans.
   Add notes, a rating or a favourite, compare two shots, or share a picture.
-- **Recipes.** Your bag photo next to the recipe and bean details.
+- **Recipes.** Your bag photo next to the recipe and bean details. One button puts the
+  temperature, yield, dose and pre-infusion on the machine.
+- **Machine software.** Pair with one button, set up Companion on a stock machine, update
+  it, or remove it again.
 - **Care.** Warm-up graph, backflush and descale logs, water, steam, hot water,
   flushes and totals.
 - **Import and export.** Bring in a full backup from Companion on your phone.
   Backups made here open on the phone too.
 - **Automations.** The optional integration adds sensors and a "shot saved" event.
 
-It only reads the machine. It never changes settings, starts a brew or grinds.
+Recording only reads the machine. It changes something on the machine only when you press a
+button that says so, and it never grinds or starts a brew.
 
 | Recipes | Care |
 | --- | --- |
@@ -32,9 +36,9 @@ Pictures show made-up data.
 ## Before you start
 
 - Home Assistant OS on a 64-bit ARM or Intel/AMD system.
-- [Meraki Companion](https://github.com/RotaryPumpers/Meraki-Companion) already
-  set up on your machine, with display version 1.1.1-69 or 1.1.1-70. Its Mac setup
-  shows the pairing code you need. This project installs nothing on the machine.
+- A Meraki with [Meraki Companion](https://github.com/RotaryPumpers/Meraki-Companion) on it
+  (display version 1.1.1-69 or 1.1.1-70), or a stock US 110 V machine with display 1.1.1-70
+  and controller version 5.1.4, which you can set up from here.
 - Home Assistant and the machine on the same home network.
 
 **One connection at a time.** The machine talks to one listener, so your phone and
@@ -49,9 +53,8 @@ during that time.
 2. Install **Meraki Companion**. The first install builds on your system and can take
    several minutes.
 3. In Configuration set your time zone, for example `America/New_York`. Save and start.
-4. Choose Open Web UI. In Settings, pick a screenshot of the code your Mac setup shows
-   for **Pair phone**. Delete the screenshot afterwards. That code is a key to your
-   machine, so never share it.
+4. Choose Open Web UI. In Settings, press **Find it for me**, then **Pair with this machine**.
+   Your phone stays paired. If the machine is still stock, use **Set up your Meraki** below it.
 
 To bring in your phone's data: in Companion tap the gear, Backup & restore, Back up
 everything. Then choose that file in the App's Settings.
@@ -68,12 +71,22 @@ yield and recipe, buttons to start and stop listening, and a Shot saved event.
 Live values are unavailable while nothing is listening. Boiler readings are diagnostic
 sensors and are off until you turn them on.
 
+## Match Home Assistant to it (optional)
+
+`themes/meraki_companion.yaml` gives all of Home Assistant the same sage, white and copper look.
+Copy it into the `themes` folder of your Home Assistant configuration, run the action
+**Home Assistant Frontend: Reload themes**, then pick Meraki Companion in your profile.
+
 ## Good to know
 
 - Care fills in steam, hot water, flushes, backflushes and the warm-up graph only while
   this App is listening. Turn on Stay connected before you switch the machine on to
   catch a warm-up.
-- Choosing a recipe labels your next shot. It does not set the machine.
+- **Use for next shot** only labels your next shot. **Put on machine** sets the machine too.
+  The machine takes whole °C from 85 to 96, whole grams of yield, and dose in steps of 0.1 g.
+  The grind is always set by hand.
+- If an answer from the machine gets lost, nothing is sent again. You are asked to check the
+  machine first.
 - Brew-boiler and group-head temperatures are what the machine reports. They are not
   the temperature of the water in the puck.
 - Your data stays in the App and in your Home Assistant backups.

@@ -278,7 +278,9 @@ class Recorder:
                 message = UNAVAILABLE if retry else "Recording connection or local save failed"
             else:
                 message = str(error) if str(error) in SAFE_ERRORS else "Invalid recording stream"
-            self.set_status(message)
+            with self.lock:
+                # Forgetting the phase lets the first reading after a reconnect replace this message.
+                self.status, self.phase = message, None
             LOGGER.warning("Recording ended: %s", message)
             return "fresh" if retry and seen else retry
         finally:

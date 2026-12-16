@@ -165,24 +165,28 @@ def web_server(
             except ValueError as error:
                 # These messages are written for people and never hold what was sent.
                 message = str(error)
-                known = type(error) is ValueError and message[:1].isupper() and ":" not in message
-                self.json(400, {"error": message if known else "Could not save. Check what you entered"})
+                if type(error) is ValueError and message[:1].isupper() and ":" not in message:
+                    self.json(400, {"error": message})
+                else:
+                    self.failed(action, error)
             except (KeyError, TypeError, OSError, OverflowError, AttributeError, IndexError) as error:
-                # Only the kind of error and the place in the code. Never what was sent.
-                place = traceback.extract_tb(error.__traceback__)[-1]
-                LOGGER.warning(
-                    "Could not save (%s): %s in %s line %s",
-                    action,
-                    type(error).__name__,
-                    place.name,
-                    place.lineno,
-                )
-                self.json(400, {"error": "Could not save. Check what you entered"})
+                self.failed(action, error)
             else:
                 if accepted is None:
                     self.missing()
                 else:
                     self.json(202 if accepted else 409, result or {})
+
+        def failed(self, action, error):
+            """Names the kind of error and the place in the code. Never what was sent."""
+            frames = traceback.extract_tb(error.__traceback__)
+            place = [f for f in frames if "meraki_bridge" in f.filename][-1]
+            reason = f"{type(error).__name__} in {place.name}, line {place.lineno}"
+            LOGGER.warning("Could not save (%s): %s", action, reason)
+            text = "Could not save. Check what you entered"
+            if action.startswith("import"):
+                text = f"Something in this file or the copy went wrong ({reason})"
+            self.json(400, {"error": text})
 
         def act(self, action, query):
             if action in API_ACTIONS:

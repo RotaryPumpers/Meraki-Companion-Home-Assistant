@@ -17,11 +17,11 @@
 </div></section>
 
 <section id="live" class="view" hidden>
-<div class="cols">
+<div class="cols live">
 <div class="card center"><div id="scene"></div><div id="live-value" class="big"></div><p id="live-sub" class="muted"></p>
 <div class="row center gap-top"><button class="primary" id="start">Start recording</button><button class="danger" id="disconnect" hidden>Disconnect</button></div>
 <label class="switch gap-top"><input type="checkbox" id="stay" role="switch"><span><strong>Stay connected</strong><small class="muted">Records every shot, warm-up and cleaning. Your phone can't connect while this is on.</small></span></label></div>
-<div class="stack"><div class="card"><h3>Cup weight</h3><canvas id="live-graph" class="graph small" role="img" aria-label="Live cup weight"></canvas></div><div class="card"><h3>Cup flow</h3><canvas id="flow-graph" class="graph small" role="img" aria-label="Live cup flow"></canvas></div><div id="live-stats" class="stats"></div></div>
+<div class="stack"><div id="live-stats" class="stats"></div><div class="cols"><div class="card"><h3>Cup weight</h3><canvas id="live-graph" class="graph small" role="img" aria-label="Live cup weight"></canvas></div><div class="card"><h3>Cup flow</h3><canvas id="flow-graph" class="graph small" role="img" aria-label="Live cup flow"></canvas></div></div><div id="live-recipe" class="card"></div></div>
 </div></section>
 
 <section id="recipes" class="view" hidden>
@@ -50,7 +50,7 @@
 <section id="comparison" class="view" hidden><div class="card"><div class="bar"><h2>Compare shots</h2><button data-view="shots">All shots</button></div><div class="form gap-top"><label class="copper">Copper<select id="first-shot"></select></label><label class="grey">Grey<select id="second-shot"></select></label></div><canvas id="compare-graph" class="graph" role="img" aria-label="Two shots compared"></canvas><div id="compare-stats" class="stats"></div></div></section>
 
 <section id="care" class="view" hidden>
-<div class="card"><div class="bar"><h2>Warm-up</h2><span id="heat-tag" class="pill"></span></div><canvas id="heat-graph" class="graph small" role="img" aria-label="Boiler temperatures while warming up"></canvas><div id="heat-now" class="stats three"></div></div>
+<div class="card"><div class="bar"><h2>Warm-up</h2><span id="heat-tag" class="pill"></span></div><canvas id="heat-graph" class="graph tall" role="img" aria-label="Boiler temperatures while warming up"></canvas><div id="heat-now" class="stats three"></div></div>
 <div class="care-grid">
 <div class="card"><h2>Backflush</h2><p id="backflush-text" class="muted"></p><div class="progress" id="backflush-bar"><div></div></div><p id="backflush-due" class="muted"></p><div class="row gap-top"><button class="primary" data-care="backflush">Mark done</button><button data-history="backflush">History</button><button data-care="reminder">Reminder</button></div></div>
 <div class="card"><h2>Descale</h2><p id="descale-text" class="muted"></p><div class="row gap-top"><button class="primary" data-care="descale">Mark done</button><button data-history="descale">History</button></div></div>

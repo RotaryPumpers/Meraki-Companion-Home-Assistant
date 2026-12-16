@@ -26,7 +26,9 @@ const when = utc => new Date(utc).toLocaleString([], {month: 'short', day: 'nume
 const longDay = utc => new Date(utc).toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric'});
 const dayOf = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
 const daysSince = iso => Math.round((new Date().setHours(0, 0, 0, 0) - dayOf(iso)) / 864e5);
-const ago = utc => { const d = Math.floor((Date.now() - new Date(utc)) / 864e5); return d < 1 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago'; };
+// Whole calendar days, so something done last night reads as yesterday.
+const daysAgo = utc => Math.round((new Date().setHours(0, 0, 0, 0) - new Date(utc).setHours(0, 0, 0, 0)) / 864e5);
+const ago = utc => { const d = daysAgo(utc); return d < 1 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago'; };
 let fade;
 function message(text, good = false) {
   const m = $('message'); clearTimeout(fade);
@@ -119,19 +121,31 @@ function chart(id, lines, {target = null, unit = ' g', low = 0, floor = 10, step
     ctx.fillText(minutes ? (t / 60).toFixed(t && t < 600 ? 1 : 0) + ' min' : Math.round(t) + ' s', x(t), height - 6);
   }
   if (target) { ctx.strokeStyle = '#206951'; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(left, y(target)); ctx.lineTo(right, y(target)); ctx.stroke(); ctx.setLineDash([]); }
-  ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
+  ctx.lineJoin = ctx.lineCap = 'round';
   for (const line of lines) {
-    ctx.strokeStyle = line.color; ctx.setLineDash(line.dash || []); ctx.beginPath();
-    let previous = null;
+    const path = new Path2D(); let previous = null, start = null;
+    // A line on its own gets a light fill below it.
+    const fill = () => {
+      if (lines.length > 1 || !start || previous === start) return;
+      const area = new Path2D(run); area.lineTo(x(previous[0]), bottom); area.lineTo(x(start[0]), bottom); area.closePath();
+      ctx.globalAlpha = .12; ctx.fillStyle = line.color; ctx.fill(area); ctx.globalAlpha = 1;
+    };
+    let run = new Path2D();
     for (const row of line.rows) {
-      if (!Number.isFinite(row[1])) { previous = null; continue; }
-      if (!previous || row.gap || (line.gap && row[0] - previous[0] > line.gap)) ctx.moveTo(x(row[0]), y(row[1])); else ctx.lineTo(x(row[0]), y(row[1]));
+      if (!Number.isFinite(row[1])) { fill(); previous = start = null; continue; }
+      if (!previous || row.gap || (line.gap && row[0] - previous[0] > line.gap)) {
+        fill(); start = row; run = new Path2D(); run.moveTo(x(row[0]), y(row[1])); path.moveTo(x(row[0]), y(row[1]));
+      } else { run.lineTo(x(row[0]), y(row[1])); path.lineTo(x(row[0]), y(row[1])); }
       previous = row;
     }
-    ctx.stroke();
+    fill();
+    ctx.strokeStyle = line.color; ctx.lineWidth = 2.5; ctx.setLineDash(line.dash || []); ctx.stroke(path); ctx.setLineDash([]);
+    const last = line.rows.findLast(r => Number.isFinite(r[1]));
+    if (last) { ctx.fillStyle = line.color; ctx.beginPath(); ctx.arc(x(last[0]), y(last[1]), 3.5, 0, 7); ctx.fill(); }
   }
-  ctx.setLineDash([]);
-  if (!points.length) { ctx.textAlign = 'center'; ctx.fillText(empty, (left + right) / 2, (top + bottom) / 2 + 4); }
+  if (!points.length) {
+    ctx.textAlign = 'center'; const middle = (left + right) / 2, half = ctx.measureText(empty).width / 2 + 8;
+    ctx.fillStyle = '#fff'; ctx.fillRect(middle - half, (top + bottom) / 2 - 10, half * 2, 20); ctx.fillStyle = '#4f6258'; ctx.fillText(empty, (left + right) / 2, (top + bottom) / 2 + 4); }
 }
 function flow(rows, live) {
   let from = 0; const parts = [];
@@ -148,7 +162,7 @@ function flow(rows, live) {
     return [time, slope >= -.1 ? Math.max(0, slope) : NaN];
   }));
 }
-const COPPER = '#b87333', GREY = '#75847c';
+const COPPER = '#b0591a', GREY = '#56636b';
 const weightLine = (rows, color = COPPER) => ({rows: rows || [], color, gap: 3.5});
 const flowOptions = {unit: ' g/s', floor: 2, step: 1, empty: 'Cup flow will appear here'};
 
@@ -239,7 +253,8 @@ function render() {
     stats($('live-stats'), [
       ['Time', num(grinding ? live.grind_elapsed : state.status === 'Shot saved' && state.last_shot ? state.last_shot.stop_elapsed : rows.at(-1)?.[0], ' s')],
       grinding ? ['Grind setting', String(live.grind_setting ?? '—')] : ['Cup flow', num(state.recording ? state.flow : null, ' g/s')],
-      ['Brew boiler', fresh ? num(live.boiler, ' °C') : '—'], ['Group head', fresh ? num(live.group, ' °C') : '—']]);
+      ['Brew boiler', fresh ? num(live.boiler, ' °C') : '—'], ['Group head', fresh ? num(live.group, ' °C') : '—'], ['Steam boiler', fresh ? num(live.steam, ' °C') : '—']]);
+    renderLiveRecipe();
   }
   if (view === 'care') renderCareLive();
   if (view === 'settings') {
@@ -248,6 +263,18 @@ function render() {
     $('pair-choose').disabled = off || state.recording; $('import-choose').disabled = off;
     $('version').textContent = state.version ? 'Meraki Companion for Home Assistant ' + state.version : '';
   }
+}
+function renderLiveRecipe() {
+  const recipe = catalog.recipes.find(r => r.id === catalog.selected), box = $('live-recipe'), key = JSON.stringify([recipe, bagOf(recipe), shots.length, new Date().getDate()]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const pick = el('button', {onclick: () => show('recipes')}, recipe ? 'Change' : 'Choose a recipe');
+  if (!recipe) { box.replaceChildren(el('div', {}, el('div', {class: 'bar'}, el('p', {class: 'muted'}, 'No recipe chosen for the next shot'), pick))); return; }
+  const facts = el('div', {class: 'facts'});
+  facts.append(...recipeFacts(recipe).map(([name, value]) => el('div', {}, el('span', {}, name), el('strong', {}, value))));
+  const info = el('div', {}, el('div', {class: 'bar'}, el('div', {}, el('h2', {}, recipe.name), el('p', {class: 'muted'}, beanName(bagOf(recipe)) || 'No bag set')), pick), facts, el('p', {class: 'muted'}, beanLines(recipe).join(' · ')));
+  if (recipe.notes) info.append(el('p', {class: 'muted pre notes'}, recipe.notes));
+  box.replaceChildren(photo(recipe), info);
 }
 function renderHome() {
   const row = shots[homeIndex];
@@ -265,6 +292,17 @@ function renderHome() {
   }
   $('home-care').textContent = care ? backflushDue().short : '';
 }
+const recipeFacts = recipe => [['Dose', plain(recipe.dose_g) + ' g'], ['Yield', range(recipe.yield_g, recipe.yield_max_g, ' g')], ['Time', range(recipe.time_s, recipe.time_max_s, ' s')], ['Grind', String(recipe.grind)], ['Temperature', plain(recipe.brew_c) + ' °C'], ['Pre-infusion', {on: 'On', off: 'Off'}[recipe.preinfusion_mode] || 'Not set']];
+function beanLines(recipe) {
+  const bag = bagOf(recipe), mine = shots.filter(s => s.recipe?.id === recipe.id), beans = [];
+  for (const [key, label, tail] of [['roast_date', 'Roasted', ' since roast'], ['opened_date', 'Opened', ' since opening']]) if (bag?.[key]) {
+    const days = daysSince(bag[key]);
+    beans.push(label + ' ' + dayOf(bag[key]).toLocaleDateString([], {month: 'short', day: 'numeric'}) + (days >= 0 ? ' · ' + many(days, 'day') + tail : ''));
+  }
+  if (!beans.length) beans.push(bag ? 'No dates set for this bag' : 'Edit this recipe to add its beans');
+  beans.push(mine.length ? many(mine.length, 'shot') + ' · last one ' + num(mine[0].weight, ' g') + ' in ' + num(mine[0].elapsed, ' s') : 'No shots with this recipe yet');
+  return beans;
+}
 function renderRecipes() {
   const rows = catalog.recipes; let recipe = rows.find(r => r.id === shown) || rows.find(r => r.id === catalog.selected) || rows[0];
   $('recipe-list').replaceChildren();
@@ -272,16 +310,9 @@ function renderRecipes() {
     $('recipe-main').replaceChildren(el('div', {class: 'card'}, el('p', {}, 'No recipes yet. Add one, or bring in your phone\'s recipes and bag photos from Settings.')));
     return;
   }
-  const bag = bagOf(recipe), mine = shots.filter(s => s.recipe?.id === recipe.id), info = el('div'), facts = el('div', {class: 'stats'});
-  stats(facts, [['Dose', plain(recipe.dose_g) + ' g'], ['Yield', range(recipe.yield_g, recipe.yield_max_g, ' g')], ['Time', range(recipe.time_s, recipe.time_max_s, ' s')], ['Grind', String(recipe.grind)], ['Temperature', plain(recipe.brew_c) + ' °C'], ['Pre-infusion', {on: 'On', off: 'Off'}[recipe.preinfusion_mode] || 'Not set']]);
+  const bag = bagOf(recipe), info = el('div'), facts = el('div', {class: 'stats'}), beans = beanLines(recipe);
+  stats(facts, recipeFacts(recipe));
   info.append(el('p', {class: 'muted'}, beanName(bag) || 'No bag set'), el('h2', {}, recipe.name), facts, el('h3', {}, 'Beans'));
-  const beans = [];
-  for (const [key, label, tail] of [['roast_date', 'Roasted', ' since roast'], ['opened_date', 'Opened', ' since opening']]) if (bag?.[key]) {
-    const days = daysSince(bag[key]);
-    beans.push(label + ' ' + dayOf(bag[key]).toLocaleDateString([], {month: 'short', day: 'numeric'}) + (days >= 0 ? ' · ' + many(days, 'day') + tail : ''));
-  }
-  if (!beans.length) beans.push(bag ? 'No dates set for this bag' : 'Edit this recipe to add its beans');
-  beans.push(mine.length ? many(mine.length, 'shot') + ' · last one ' + num(mine[0].weight, ' g') + ' in ' + num(mine[0].elapsed, ' s') : 'No shots with this recipe yet');
   info.append(el('p', {class: 'muted pre'}, beans.join('\n')));
   if (recipe.notes) info.append(el('h3', {}, 'Notes'), el('p', {class: 'muted pre'}, recipe.notes));
   const chosen = catalog.selected === recipe.id, use = el('button', {class: 'primary'}, chosen ? '✓ Labels your next shot' : 'Use for next shot');
@@ -299,7 +330,7 @@ function spark(curve) {
   const end = Math.max(1, curve.at(-1)?.[0] || 1), high = Math.max(1, ...curve.map(r => r[1]));
   node.setAttribute('viewBox', '0 0 84 44'); node.setAttribute('width', '84'); node.setAttribute('height', '44'); node.setAttribute('aria-hidden', 'true');
   path.setAttribute('d', curve.map((r, i) => (i ? 'L' : 'M') + (2 + 80 * r[0] / end).toFixed(1) + ' ' + (41 - 38 * Math.max(0, r[1]) / high).toFixed(1)).join(''));
-  path.setAttribute('fill', 'none'); path.setAttribute('stroke', COPPER); path.setAttribute('stroke-width', '1.25'); path.setAttribute('stroke-linejoin', 'round'); node.append(path);
+  path.setAttribute('fill', 'none'); path.setAttribute('stroke', COPPER); path.setAttribute('stroke-width', '2'); path.setAttribute('stroke-linejoin', 'round'); node.append(path);
   return node;
 }
 function renderShots() {
@@ -435,7 +466,7 @@ async function loadCare() { try { care = await read('care'); renderCare(); } cat
 function backflushDue() {
   const last = latest('backflush'), {days, shots: limit} = care.reminder;
   if (!last) return {short: 'No backflush logged yet', due: '', part: 0};
-  const gone = Math.floor((Date.now() - new Date(last.utc)) / 864e5), used = care.shots_since_backflush, part = Math.max(gone / days, used / limit);
+  const gone = Math.max(0, daysAgo(last.utc)), used = care.shots_since_backflush, part = Math.max(gone / days, used / limit);
   if (part >= 1) return {short: 'Backflush is due', due: 'Due now', part: 1};
   const due = 'Due in ' + many(days - gone, 'day') + ' or ' + many(limit - used, 'shot'); return {short: 'Backflush ' + due.toLowerCase(), due, part};
 }
@@ -448,13 +479,13 @@ function renderCare() {
   stats($('care-totals'), [['Shots', String(t.shots)], ['Coffee ground', t.ground_g >= 1000 ? (t.ground_g / 1000).toFixed(2) + ' kg' : num(t.ground_g, ' g')], ['Backflushes', String(t.backflushes)], ['Descales', String(t.descales)], ['Water logged', liters(t.water_l)]]);
   $('care-previous').textContent = t.previous.map(m => 'Previous machine: ' + many(m.shots, 'shot') + ' until ' + longDay(m.until)).join('. ');
 }
-const HEAT = [['Brew boiler', 'boiler', '#206951'], ['Group head', 'group', '#b87333'], ['Steam boiler', 'steam', GREY]];
+const HEAT = [['Brew boiler', 'boiler', '#206951'], ['Group head', 'group', COPPER], ['Steam boiler', 'steam', GREY]];
 function renderCareLive() {
   if (!care) return;
   const fresh = state.recording && state.age != null && state.age < 4, points = care.heat.points, last = points.at(-1);
   stats($('heat-now'), HEAT.map(([name, key, color], i) => [name, fresh ? num(state.live[key], ' °C') : last ? num(last[i + 1], ' °C') : '—', color]));
-  const lines = HEAT.map(([, , color], i) => ({color, dash: [[], [8, 4], [2, 4]][i], rows: points.map(p => Object.assign([p[0], p[i + 1]], {gap: p[4]}))}));
-  chart('heat-graph', lines, {unit: '°', low: 20, floor: 130, seconds: 60, minutes: true, empty: 'Turn on Stay connected before you switch the machine on'});
+  const lines = HEAT.map(([, , color], i) => ({color, dash: [[], [], [7, 9]][i], rows: points.map(p => Object.assign([p[0], p[i + 1]], {gap: p[4]}))}));
+  chart('heat-graph', lines, {unit: '°', low: 20, floor: 100, seconds: 60, minutes: true, empty: 'Turn on Stay connected before you switch the machine on'});
   const minutes = last && Math.floor(last[0] / 60) + ' min ' + Math.round(last[0] % 60) + ' s';
   $('heat-tag').textContent = !last ? '' : care.heat.utc ? 'Ready in ' + minutes + ' · ' + when(care.heat.utc) : fresh && !care.heat.ready ? 'Warming up' : 'Ready was not seen';
 }

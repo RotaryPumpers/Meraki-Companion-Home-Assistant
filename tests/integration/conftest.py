@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[2]))
 
 STATE = {
-    "version": "0.4.3",
+    "version": "0.4.4",
     "instance_id": "synthetic-instance",
     "recording": True,
     "status": "Brewing",

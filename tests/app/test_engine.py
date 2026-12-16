@@ -448,3 +448,43 @@ def test_old_grinds_do_not_stop_an_import_and_a_second_import_repairs(tmp_path):
     assert recorder.saved_shot(keys[0])["notes"] == "Mine"
     assert recorder.saved_shot(keys[3])["notes"] == "Note 0" and recorder.saved_shot(keys[3])["favourite"]
     assert recorder.care_summary()["totals"] == totals
+
+
+def test_failed_import_names_the_place_but_not_the_data(tmp_path, monkeypatch):
+    recorder = Recorder(None, 1, {}, tmp_path / "shots")
+
+    def broken(root):
+        raise ValueError("Invalid isoformat string: 'private'")
+
+    monkeypatch.setattr(recorder, "import_backup", broken)
+    server = web_server(
+        "127.0.0.1", 0, recorder, mode="ingress", api_token="t" * 20, ingress_peer="127.0.0.1"
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d/" % server.server_address[1]
+    try:
+        urlopen(Request(base + "import-part?part=0", data=b"{}"), timeout=5).read()
+        with pytest.raises(HTTPError) as caught:
+            urlopen(Request(base + "import", data=b"", method="POST"), timeout=5)
+        text = json.loads(caught.value.read())["error"]
+        assert "ValueError in" in text and "private" not in text
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_status_recovers_after_a_dropout(tls, tmp_path):  # noqa: F811
+    rows = Script().idle(3).rows
+    first = Machine(tls, rows)
+    recorder = Recorder("127.0.0.1", first.port, first.auth(), tmp_path / "shots")
+    recorder.backoff = (0.05,)
+    recorder.set_stay(True)
+    wait(lambda: recorder.payload()["phase"] == "ready" or first.connections >= 2)
+    port = first.port
+    first.close()
+    wait(lambda: "busy" in recorder.status or "closed" in recorder.status)
+    second = Machine(tls, rows, port=port, hold=True)
+    wait(lambda: len(second.acks) >= len(rows))
+    wait(lambda: recorder.status == "Waiting for a shot")
+    recorder.close()
+    second.close()

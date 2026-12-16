@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.4
+
+- Live view fits on one tablet screen, with the chosen recipe, its beans and its notes.
+- Graph lines are stronger and easier to tell apart.
+- "Last done" counts calendar days, so last night reads as yesterday.
+- The status recovers after a short dropout instead of still showing "Connection busy".
+- A failed import says what went wrong.
+
 ## 0.4.3
 
 - Fix bag photos covering the recipe name on iPad, and line up the recipe tiles.

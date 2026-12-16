@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- Fix bag photos covering the recipe name on iPad, and line up the recipe tiles.
+
 ## 0.4.2
 
 - Fix full phone backups that stopped at "Could not save". Older grinds without a start time no longer stop the import.

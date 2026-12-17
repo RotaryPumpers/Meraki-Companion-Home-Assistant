@@ -244,6 +244,14 @@ const recipeOf = shot => catalog.recipes.find(r => r.id === shot?.recipe?.id);
 const chosenRecipe = () => catalog.recipes.find(r => r.id === catalog.selected);
 const shotName = shot => shot.recipe?.name || shot.bag?.name || 'Shot';
 const liveRing = new Ring($('ring'), 'Weight and time, toward the recipe');
+// With nothing running, Record shows the last real shot.
+let resting = null;
+async function rest() {
+  const row = shots.find(s => s.elapsed >= 10) || shots[0];
+  if (!row || resting?.id === row.id) return;
+  resting = {id: row.id};
+  try { resting = {...await read('shots/' + encodeURIComponent(row.id)), id: row.id}; render(); } catch { resting = null; }
+}
 const rec = {step: 'ready', outer: 0, inner: 0, goal: 0, at: 0, from: 0, dose: []};
 // What the machine is doing, as one of the six pictures.
 function stepNow() {
@@ -258,8 +266,10 @@ function stepNow() {
 function renderRecord(off, fresh) {
   const live = state.live || {}, step = stepNow(), recipe = step === 'saved' ? judge(state.last_shot) : chosenRecipe(), rows = state.samples || [], last = state.last_shot, heard = performance.now();
   if (step !== rec.step) { rec.outer = rec.inner = 0; rec.warm = null; if (step === 'grind') rec.dose = []; }
-  rec.step = step; rec.recipe = recipe; rec.running = false; rec.phase = state.phase; rec.heard = heard;
-  $('title').textContent = {heat: 'Warming up', ready: state.recording ? ({steaming: 'Steaming', hot_water: 'Hot water', cleaning: 'Cleaning'}[state.phase] || 'Ready') : 'Record', grind: 'Grinding', ground: 'Ground', brew: 'Brewing', saved: 'Shot saved'}[step];
+  const idle = step === 'ready' && resting?.samples ? resting : null;
+  if (step === 'ready') rest();
+  rec.idle = idle && !fresh ? idle : null; rec.step = step; rec.recipe = rec.idle ? judge(idle) : recipe; rec.running = false; rec.phase = state.phase; rec.heard = heard;
+  $('title').textContent = {heat: 'Warming up', ready: state.recording && !fresh ? 'Connecting' : state.recording ? ({steaming: 'Steaming', hot_water: 'Hot water', cleaning: 'Cleaning'}[state.phase] || 'Ready') : 'Record', grind: 'Grinding', ground: 'Ground', brew: 'Brewing', saved: 'Shot saved'}[step];
   let line = '';
   if (step === 'grind' || step === 'ground') {
     if (step === 'grind' && Number.isFinite(live.dose) && Number.isFinite(live.grind_elapsed) && live.grind_elapsed > (rec.dose.at(-1)?.[0] ?? -1)) rec.dose.push([live.grind_elapsed, Math.max(0, live.dose)]);
@@ -277,22 +287,28 @@ function renderRecord(off, fresh) {
     rec.goal = target > 0 ? last.settled_yield / target : 1; rec.sec = last.stop_elapsed;
     numbers($('nums'), num(last.settled_yield), 'of ' + plain(target) + ' g', num(last.stop_elapsed), aim(recipe));
   } else {
-    rec.goal = 0; $('nums').replaceChildren();
+    if (rec.idle) {
+      const target = idle.recipe?.yield_g || idle.yield_target || idle.settled_yield;
+      rec.goal = target > 0 ? idle.settled_yield / target : 0; rec.sec = idle.stop_elapsed;
+      numbers($('nums'), num(idle.settled_yield), 'of ' + plain(target) + ' g', num(idle.stop_elapsed), aim(rec.recipe));
+    } else { rec.goal = 0; $('nums').replaceChildren(); }
     if (step === 'heat') { const s = state.warming; if (rec.warm == null || heard / 1000 - s < rec.warm || s < rec.seen) rec.warm = heard / 1000 - s; rec.seen = s; rec.heat = live.heating || [0, 0]; }
     else line = state.paired === false ? 'Pair your machine in Settings' : !state.recording ? (/^(Shot saved|Disconnected|Ready to record)$/.test(state.status || '') ? 'Press Start, then grind and brew' : state.status) : /^(Waiting for a shot|Shot saved)$/.test(state.status) ? 'Grind when you’re ready' : state.status;
   }
   $('rec-line').textContent = line;
   const temps = ['heat', 'ready'].includes(step) && fresh;
   stats($('rec-temps'), temps ? [['Brew', num(live.boiler, ' °C'), COPPER], ['Group', num(live.group, ' °C'), GREEN], ['Steam', num(live.steam, ' °C'), SLATE]] : []);
-  // Graphs
-  const brew = step === 'brew' || step === 'saved', grinding = step === 'grind' || step === 'ground', heat = step === 'heat';
-  $('graph-card').hidden = !(brew || grinding || heat); $('flow-part').hidden = !brew; $('graph-card').classList.toggle('short', step === 'saved');
+  // Graphs. Weight and flow are always here, and show the last shot until something new happens.
+  const grinding = step === 'grind' || step === 'ground', heat = step === 'heat', done = step === 'saved' ? last : idle, brew = !grinding && !heat;
+  $('flow-part').hidden = !brew;
   if (brew) {
-    const favourite = favouriteOf(recipe, state.last_saved === undefined || step === 'brew' ? null : state.last_saved);
-    $('graph-title').textContent = step === 'saved' ? 'Your shot, grams' : 'Cup weight, grams'; $('graph-key').textContent = favourite ? 'Dashed: your favourite' : '';
-    const seconds = Math.max(35, (windowOf(recipe)?.[1] || 0) + 5), shown = step === 'saved' ? last.samples : rows;
-    chart('live-graph', [favourite && dashed(favourite.curve), weightLine(shown, COPPER, {dot: true})].filter(Boolean), {target: (step === 'saved' ? last.yield_target : live.yield_target) || recipe?.yield_g, floor: 40, step: 20, seconds, win: windowOf(recipe)});
-    chart('flow-graph', [flowLine(flow(shown, step === 'brew').filter(r => step === 'brew' || r[0] <= (last.stop_elapsed ?? Infinity)))], {...flowOptions, seconds, times: false});
+    const live_now = step === 'brew', by = live_now ? recipe : judge(done), favourite = favouriteOf(by, step === 'saved' ? state.last_saved : done?.id), shown = live_now ? rows : done?.samples || [];
+    const t = done && timing(by, done.stop_elapsed), at = done && (done.start_utc || done.saved_at);
+    $('graph-title').textContent = idle ? 'Last shot, ' + (daysAgo(at) ? when(at) : clock(at)) : 'Cup weight, grams';
+    $('graph-key').textContent = [idle && t ? t.off || 'On target' : '', favourite ? 'Dashed: your favourite' : ''].filter(Boolean).join(' · ');
+    const seconds = Math.max(30, (windowOf(by)?.[1] || 0) + 5, shown.at(-1)?.[0] || 0);
+    chart('live-graph', [favourite && dashed(favourite.curve), weightLine(shown, COPPER, {dot: live_now})].filter(Boolean), {target: (live_now ? live.yield_target : done?.yield_target) || by?.yield_g, floor: 40, step: 20, seconds, win: windowOf(by), empty: 'Your shot will draw itself here'});
+    chart('flow-graph', [flowLine(flow(shown, live_now).filter(r => live_now || r[0] <= (done?.stop_elapsed ?? Infinity)), {dot: live_now})], {...flowOptions, seconds});
   } else if (grinding) {
     $('graph-title').textContent = 'Dose, grams'; $('graph-key').textContent = 'Dashed: target';
     chart('live-graph', [weightLine(rec.dose, COPPER, {dot: true, gap: 0})], {target: live.dose_target, floor: 20, step: 10, seconds: 10});
@@ -302,10 +318,7 @@ function renderRecord(off, fresh) {
   // After a shot
   const saved = step === 'saved'; $('saved-note').hidden = $('after').hidden = !saved;
   if (saved) renderSaved(last);
-  $('last-shot').hidden = step !== 'ready' || !shots.length; $('care-line').hidden = step !== 'ready' || !care;
-  if (step === 'ready' && shots.length) { const s = shots[0], key = s.id; if ($('last-shot').dataset.key !== key) { $('last-shot').dataset.key = key; $('last-shot').replaceChildren(el('span', {}, el('small', {}, 'Last shot, ' + when(s.saved_at)), num(s.weight, ' g') + ' in ' + num(s.elapsed, ' s')), spark(s)); $('last-shot').onclick = () => openShot(s.id); } }
-  if (care) $('care-line').replaceChildren(el('span', {}, el('small', {}, 'Care'), backflushDue().short));
-  $('live-recipe').hidden = saved || (step === 'brew' && innerHeight < 700); renderLiveRecipe(step);
+  $('live-recipe').hidden = saved || (step === 'brew' && innerHeight < 600); renderLiveRecipe(step);
   // Buttons
   $('start').hidden = !!state.recording; $('start').disabled = off || state.paired === false;
   $('disconnect').hidden = !state.recording || state.stay; $('disconnect').disabled = off;
@@ -339,7 +352,8 @@ function frame(now) {
   if (view !== 'live') return;
   rec.outer += (clamp(rec.goal) - rec.outer) * ease;
   const step = rec.step, scale = timeScale(rec.recipe), win = winPart(rec.recipe);
-  if (step === 'heat') {
+  if (rec.idle) liveRing.draw({scene: 'brew', outer: rec.outer, inner: rec.sec / scale, win}, now);
+  else if (step === 'heat') {
     rec.inner += (clamp(rec.heat?.[1] / 100) - rec.inner) * ease; rec.outer += (clamp(rec.heat?.[0] / 100) - rec.outer) * ease;
     liveRing.draw({scene: 'heat', outer: rec.outer, inner: rec.inner, color: SLATE, count: String(Math.max(0, Math.round(now / 1000 - rec.warm)))}, now);
   } else if (step === 'brew' || step === 'saved') {
@@ -350,17 +364,15 @@ function frame(now) {
   } else liveRing.draw({scene: 'grind', outer: rec.outer, running: rec.running}, now);
 }
 function renderLiveRecipe(step) {
-  const recipe = chosenRecipe(), box = $('live-recipe'), full = step === 'ready', key = JSON.stringify([full, canApply(), recipe, bagOf(recipe), shots.length, new Date().getDate()]);
+  const recipe = chosenRecipe(), box = $('live-recipe'), full = !['grind', 'ground', 'brew'].includes(step), key = JSON.stringify([full, canApply(), recipe, bagOf(recipe), shots.length, new Date().getDate()]);
   if (box.dataset.key === key) return;
-  box.dataset.key = key; box.classList.toggle('wide-card', full);
+  box.dataset.key = key;
   const pick = el('button', {onclick: () => show('recipes')}, recipe ? 'Change' : 'Choose a recipe');
   if (!recipe) { box.replaceChildren(el('div', {class: 'bar'}, el('p', {class: 'muted'}, 'No recipe chosen for the next shot'), pick)); return; }
   const bag = bagOf(recipe), days = bag?.roast_date ? ' · ' + many(daysSince(bag.roast_date), 'day') + ' since roast' : '';
   const info = el('div', {}, el('h2', {}, recipe.name), el('p', {class: 'muted'}, (!bag ? 'No bag set' : bag.name !== recipe.name ? bag.name : bag.brand || bag.name) + days));
-  if (!full) info.append(el('p', {class: 'facts'}, plain(recipe.dose_g) + ' → ' + range(recipe.yield_g, recipe.yield_max_g, ' g') + ' · ' + plain(recipe.brew_c) + ' °C · grind ' + recipe.grind));
-  else { const facts = el('div', {class: 'stats three'}); stats(facts, recipeFacts(recipe)); info.append(facts); }
-  box.replaceChildren(el('div', {class: 'quick'}, photo(recipe), info));
-  if (full) { if (recipe.notes) box.append(el('p', {class: 'muted pre notes'}, recipe.notes)); box.append(el('div', {class: 'pair'}, canApply() ? el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine') : el('span'), pick)); }
+  info.append(el('p', {class: 'facts'}, plain(recipe.dose_g) + ' → ' + range(recipe.yield_g, recipe.yield_max_g, ' g') + ' · ' + plain(recipe.brew_c) + ' °C · grind ' + recipe.grind + (windowOf(recipe) ? ' · ' + range(recipe.time_s, recipe.time_max_s, ' s') : '')));
+  box.replaceChildren(el('div', {class: 'quick'}, photo(recipe), info, full && el('div', {class: 'stack'}, canApply() && el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine'), pick)));
 }
 
 // Screens --------------------------------------------------------------------------

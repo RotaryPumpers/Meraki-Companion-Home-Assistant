@@ -15,12 +15,10 @@
 <div class="listen"><button class="primary" id="start">Start recording</button><button id="disconnect" hidden>Disconnect</button><label class="switch"><input type="checkbox" id="stay" role="switch"><span>Stay connected</span></label></div><p id="stay-note" class="fine">Stay connected records everything. Your phone can't connect meanwhile.</p></div>
 <div class="stack">
 <div id="saved-note" class="banner" hidden></div>
-<div id="graph-card" class="card tight" hidden><div class="key"><strong id="graph-title"></strong><span id="graph-key"></span></div><canvas id="live-graph" class="graph" role="img" aria-label="Live graph"></canvas><div id="flow-part"><div class="key"><strong>Cup flow, g/s</strong></div><canvas id="flow-graph" class="graph low" role="img" aria-label="Live cup flow"></canvas></div></div>
+<div id="graph-card" class="card tight"><div class="key"><strong id="graph-title"></strong><span id="graph-key"></span></div><canvas id="live-graph" class="graph" role="img" aria-label="Live graph"></canvas><div id="flow-part"><div class="key"><strong>Cup flow, g/s</strong><span id="flow-key"></span></div><canvas id="flow-graph" class="graph low" role="img" aria-label="Live cup flow"></canvas></div></div>
 <div id="live-stats" class="stats three" hidden></div>
 <div id="after" hidden><strong>How did it taste?</strong><div id="live-taste" class="pills thirds"></div><div class="pair"><button id="live-favourite"></button><button class="primary" id="live-open">Shot details</button></div></div>
 <div id="live-recipe" class="card tight"></div>
-<button id="last-shot" class="soft-row" hidden></button>
-<button id="care-line" class="soft-row" data-view="care"></button>
 </div></div></section>
 
 <section id="recipes" class="view" hidden>

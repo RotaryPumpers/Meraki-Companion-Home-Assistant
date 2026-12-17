@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- Record fills the whole tablet screen in every step.
+- The weight and flow graphs are always on Record. Between shots they show your last one.
+
 ## 0.6.0
 
 - New look, matching the Companion phone redesign: Record, Shots, Recipes and Care.

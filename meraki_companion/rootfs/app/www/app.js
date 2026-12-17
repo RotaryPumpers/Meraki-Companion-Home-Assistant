@@ -2,9 +2,9 @@
 const $ = id => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-let state = {samples: [], live: {}}, online = false, busy = false, view = 'home';
+let state = {samples: [], live: {}}, online = false, busy = false, view = 'live';
 let shots = [], catalog = {recipes: [], bags: [], selected: null}, care = null;
-let homeIndex = 0, current = null, shown = null, shotLimit = 30, stamp = '', connection = null;
+let current = null, shown = null, shotLimit = 30, stamp = '', connection = null;
 let draft = null, draftPhoto = '';
 
 // Small helpers -------------------------------------------------------------
@@ -62,17 +62,22 @@ function show(name) {
   view = name;
   for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== name;
   const tab = {editor: 'recipes', detail: 'shots', comparison: 'shots'}[name] || name;
-  for (const button of document.querySelectorAll('nav button')) button.classList.toggle('active', button.dataset.view === tab);
+  for (const button of document.querySelectorAll('header [data-view]')) button.classList.toggle('active', button.dataset.view === tab);
+  $('title').textContent = {live: 'Record', shots: 'Your shots', recipes: 'Recipes', editor: 'Recipe', comparison: 'Compare', care: 'Care', settings: 'Settings'}[name] || '';
   message(''); scrollTo(0, 0);
   if (name === 'care') loadCare(); else render();
+  if (name === 'shots') drawDialing();
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => show(b.dataset.view));
 function stats(parent, items) {
-  parent.replaceChildren(...items.filter(Boolean).map(([name, value, color]) => {
-    const box = el('div', {class: 'stat'}, el('span', {}, name), el('strong', {}, value));
-    if (color) box.style.setProperty('--c', color);
-    return box;
-  }));
+  // Only what changed is touched, so numbers do not flicker.
+  const rows = items.filter(Boolean);
+  if (parent.children.length !== rows.length) parent.replaceChildren(...rows.map(() => el('div', {class: 'stat'}, el('span'), el('strong'))));
+  rows.forEach(([name, value, color], i) => {
+    const box = parent.children[i], label = box.firstChild;
+    if (label.textContent !== name) { label.replaceChildren(color ? el('em') : '', name); if (color) box.style.setProperty('--c', color); }
+    if (box.lastChild.textContent !== value) box.lastChild.textContent = value;
+  });
 }
 
 // Bag photos ------------------------------------------------------------------
@@ -102,7 +107,9 @@ function bagAge(bag) {
 }
 
 // Charts ------------------------------------------------------------------------
-function chart(id, lines, {target = null, unit = ' g', low = 0, floor = 10, step = 10, seconds = 10, times = true, empty = 'Your shot curve will appear here'} = {}) {
+const COPPER = '#b0591a', GREEN = '#2a7049', SLATE = '#56636b', BAND = '#b4d6c2';
+const FONT = '12px "Space Grotesk", system-ui';
+function chart(id, lines, {target = null, unit = '', low = 0, floor = 10, step = 10, seconds = 10, times = true, win = null, empty = ''} = {}) {
   const canvas = $(id), width = canvas.clientWidth, height = canvas.clientHeight;
   if (width < 80) return;
   const dpr = devicePixelRatio || 1;
@@ -111,30 +118,27 @@ function chart(id, lines, {target = null, unit = ' g', low = 0, floor = 10, step
   const points = lines.flatMap(l => l.rows.filter(r => Number.isFinite(r[1])));
   const end = Math.max(seconds, ...points.map(r => r[0]));
   const high = Math.max(floor, Math.ceil(Math.max(target || 0, ...points.map(r => r[1])) / step) * step);
-  const left = 50, right = width - 10, top = 12, bottom = height - (times ? 24 : 8);
+  const left = 34, right = width - 6, top = 8, bottom = height - (times ? 22 : 6);
   const x = t => left + (right - left) * t / end, y = v => bottom - (bottom - top) * (Math.max(low, v) - low) / (high - low);
-  ctx.font = '12px system-ui'; ctx.fillStyle = '#4f6258'; ctx.strokeStyle = '#dbe4de'; ctx.textAlign = 'right';
-  for (let i = 0; i < 3; i++) {
-    const value = low + (high - low) * i / 2;
-    ctx.fillText((step < 5 ? value.toFixed(1) : Math.round(value)) + unit, left - 6, y(value) + 4);
+  if (win && win[0] < end) { ctx.fillStyle = BAND; ctx.globalAlpha = .55; ctx.fillRect(x(win[0]), top, x(Math.min(end, win[1])) - x(win[0]), bottom - top); ctx.globalAlpha = 1; }
+  ctx.font = FONT; ctx.strokeStyle = '#e2e8e3'; ctx.textAlign = 'right';
+  const ticks = height < 100 ? 2 : 3;
+  for (let i = 0; i < ticks; i++) {
+    const value = low + (high - low) * i / (ticks - 1);
+    ctx.fillStyle = '#56635b'; ctx.fillText(Math.round(value) + unit, left - 7, y(value) + 4);
     ctx.beginPath(); ctx.moveTo(left, y(value)); ctx.lineTo(right, y(value)); ctx.stroke();
   }
-  for (let i = 0; times && i < 4; i++) {
-    ctx.textAlign = i === 3 ? 'right' : i ? 'center' : 'left';
-    const t = end * i / 3;
-    ctx.fillText(Math.round(t) + ' s', x(t), height - 6);
-  }
-  if (target) { ctx.strokeStyle = '#206951'; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(left, y(target)); ctx.lineTo(right, y(target)); ctx.stroke(); ctx.setLineDash([]); }
+  const every = [2, 5, 10, 20, 30, 60, 120].find(s => end / s <= 5) || 300;
+  for (let t = 0; times && t <= end; t += every) { ctx.textAlign = !t ? 'left' : x(t) > right - 14 ? 'right' : 'center'; ctx.fillText(t + ' s', x(t), height - 5); }
+  if (target) { ctx.strokeStyle = GREEN; ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(left, y(target)); ctx.lineTo(right, y(target)); ctx.stroke(); ctx.setLineDash([]); }
   ctx.lineJoin = ctx.lineCap = 'round';
   for (const line of lines) {
-    const path = new Path2D(); let previous = null, start = null;
-    // A line on its own gets a light fill below it.
+    const path = new Path2D(); let previous = null, start = null, run = new Path2D();
     const fill = () => {
-      if (lines.length > 1 || !start || previous === start) return;
+      if (!line.fill || !start || previous === start) return;
       const area = new Path2D(run); area.lineTo(x(previous[0]), bottom); area.lineTo(x(start[0]), bottom); area.closePath();
-      ctx.globalAlpha = .12; ctx.fillStyle = line.color; ctx.fill(area); ctx.globalAlpha = 1;
+      ctx.globalAlpha = .16; ctx.fillStyle = line.color; ctx.fill(area); ctx.globalAlpha = 1;
     };
-    let run = new Path2D();
     for (const row of line.rows) {
       if (!Number.isFinite(row[1])) { fill(); previous = start = null; continue; }
       if (!previous || row.gap || (line.gap && row[0] - previous[0] > line.gap)) {
@@ -143,13 +147,11 @@ function chart(id, lines, {target = null, unit = ' g', low = 0, floor = 10, step
       previous = row;
     }
     fill();
-    ctx.strokeStyle = line.color; ctx.lineWidth = 2.5; ctx.setLineDash(line.dash || []); ctx.stroke(path); ctx.setLineDash([]);
-    const last = line.rows.findLast(r => Number.isFinite(r[1]));
-    if (last) { ctx.fillStyle = line.color; ctx.beginPath(); ctx.arc(x(last[0]), y(last[1]), 3.5, 0, 7); ctx.fill(); }
+    ctx.strokeStyle = line.color; ctx.lineWidth = line.thin ? 2 : 3; ctx.setLineDash(line.dash || []); ctx.stroke(path); ctx.setLineDash([]);
+    const last = line.dot && line.rows.findLast(r => Number.isFinite(r[1]));
+    if (last) { ctx.fillStyle = line.color; ctx.beginPath(); ctx.arc(x(last[0]), y(last[1]), 4.5, 0, 7); ctx.fill(); }
   }
-  if (!points.length) {
-    ctx.textAlign = 'center'; const middle = (left + right) / 2, half = ctx.measureText(empty).width / 2 + 8;
-    ctx.fillStyle = '#fff'; ctx.fillRect(middle - half, (top + bottom) / 2 - 10, half * 2, 20); ctx.fillStyle = '#4f6258'; ctx.fillText(empty, (left + right) / 2, (top + bottom) / 2 + 4); }
+  if (!points.length && empty) { ctx.textAlign = 'center'; ctx.fillStyle = '#56635b'; ctx.fillText(empty, (left + right) / 2, (top + bottom) / 2 + 4); }
 }
 function flow(rows, live) {
   let from = 0; const parts = [];
@@ -166,101 +168,210 @@ function flow(rows, live) {
     return [time, slope >= -.1 ? Math.max(0, slope) : NaN];
   }));
 }
-const COPPER = '#b0591a', GREY = '#56636b';
-const weightLine = (rows, color = COPPER) => ({rows: rows || [], color, gap: 3.5});
-const flowOptions = {unit: ' g/s', floor: 2, step: 1, empty: 'Cup flow will appear here'};
-
-// The two animations --------------------------------------------------------------
-const RING = 2 * Math.PI * 114;
-$('scene').innerHTML = `<svg viewBox="0 0 260 260" role="img" aria-label="Progress toward the target">
-<circle cx="130" cy="130" r="114" fill="none" stroke="#e0e9e2" stroke-width="12"/><circle id="ring" cx="130" cy="130" r="114" fill="none" stroke="#206951" stroke-width="12" stroke-linecap="round" transform="rotate(-90 130 130)" stroke-dasharray="0 ${RING}"/>
-<g id="grind-scene"><path d="M104 44h52l-9 24h-34z" fill="#4f6258"/><rect x="119" y="68" width="22" height="9" rx="2" fill="#34463d"/><g id="dust"></g>
-<clipPath id="dose-clip"><path d="M88 138h84l-7 66q-1 6-7 6h-56q-6 0-7-6z"/></clipPath><path d="M88 138h84l-7 66q-1 6-7 6h-56q-6 0-7-6z" fill="#dfe5e1"/><path id="pile" fill="#6b4226" clip-path="url(#dose-clip)"/><path d="M88 138h84l-7 66q-1 6-7 6h-56q-6 0-7-6z" fill="none" stroke="#7d8f85" stroke-width="3"/><rect x="82" y="133" width="96" height="7" rx="3" fill="#7d8f85"/></g>
-<g id="brew-scene"><rect x="84" y="38" width="92" height="17" rx="5" fill="#4f6258"/><rect x="36" y="59" width="58" height="11" rx="5.5" fill="#34463d"/><path d="M92 55h76v17q0 6-6 6H98q-6 0-6-6z" fill="#7d8f85"/><path d="M92 55h76v5H92z" fill="#5f7168"/><ellipse cx="130" cy="78" rx="31" ry="4" fill="#3a2113"/>
-<path id="cone" fill="#8a4b1f"/><path id="stream" fill="none" stroke="#8a4b1f" stroke-linecap="round"/>
-<clipPath id="cup-clip"><path d="M90 144h80q0 52-26 60h-28q-26-8-26-60z"/></clipPath><path d="M90 144h80q0 52-26 60h-28q-26-8-26-60z" fill="#fbfaf7"/><g clip-path="url(#cup-clip)"><rect id="espresso" x="80" width="100" height="80" fill="#4a2713"/><rect id="crema" x="80" width="100" height="6" fill="#c98a45"/></g><path d="M90 144h80q0 52-26 60h-28q-26-8-26-60z" fill="none" stroke="#b5c4ba" stroke-width="3"/><path d="M168 154q24-2 20 18t-30 16" fill="none" stroke="#b5c4ba" stroke-width="6"/><ellipse cx="130" cy="210" rx="54" ry="5" fill="#d5dfd8"/></g></svg>`;
-const bits = Array.from({length: 26}, (_, i) => {
-  const node = document.createElementNS(SVG, 'circle');
-  node.setAttribute('r', 1.4 + i % 3 * .7); node.setAttribute('fill', i % 2 ? '#6b4226' : '#8a5a36'); $('dust').append(node);
-  return {node, offset: i / 26, x: i * 37 % 17 - 8};
-});
-const scene = {kind: 'brew', goal: 0, part: 0, running: false, value: null, amount: 0};
-function liveScene() {
-  const live = state.live || {}, phase = state.recording ? state.phase : null, last = state.last_shot;
-  const grind = ['grinding', 'ground'].includes(phase);
-  const brewing = ['taring', 'brewing', 'settling'].includes(phase);
-  let amount = 0, target = null, sub = '';
-  if (grind) {
-    amount = live.dose; target = live.dose_target;
-    sub = phase === 'grinding' ? 'Grinding · target ' + num(target, ' g') : Number.isFinite(amount) ? 'Ground and ready to brew' : 'Grind finished. The cup moved before the dose settled';
-  } else if (brewing) {
-    amount = phase === 'taring' ? 0 : live.weight; target = live.yield_target;
-    const waiting = phase === 'taring' || (phase === 'brewing' && amount < .3);
-    sub = waiting ? 'Waiting for the first drops' : phase === 'brewing' ? 'Brewing · target ' + num(target, ' g') : 'Final drips';
-  } else if (state.status === 'Shot saved' && last) {
-    amount = last.settled_yield; target = last.yield_target || amount;
-    sub = 'Shot saved · ' + num(last.stop_elapsed, ' s');
-  } else sub = state.recording ? state.status : state.paired === false ? 'Pair your machine in Settings first' : 'Press Start recording, then grind and brew as usual';
-  const kind = grind ? 'grind' : brewing || amount ? 'brew' : phase ? 'grind' : 'brew';
-  if (kind !== scene.kind) scene.part = 0;
-  scene.kind = kind;
-  scene.goal = target > 0 && amount > 0 ? Math.min(1, amount / target) : 0;
-  scene.running = phase === 'grinding' || (phase === 'brewing' && amount >= .3);
-  $('live-value').textContent = grind || brewing || amount ? num(Math.max(0, amount), ' g') : '';
-  $('live-sub').textContent = sub;
+const weightLine = (rows, color = COPPER, more = {}) => ({rows: rows || [], color, gap: 3.5, fill: true, ...more});
+const flowLine = (rows, more = {}) => ({rows, color: GREEN, fill: true, ...more});
+const dashed = rows => ({rows: rows || [], color: '#56635b', dash: [3, 5], thin: true, gap: 3.5});
+const flowOptions = {floor: 2, step: 1};
+// A recipe's own time window, or nothing when it has none.
+const windowOf = recipe => recipe && recipe.shot_time_window !== false && recipe.time_max_s > recipe.time_s ? [recipe.time_s, recipe.time_max_s] : null;
+// A shot saved before its recipe had a window is judged by the recipe as it is now.
+const judge = shot => windowOf(shot?.recipe) ? shot.recipe : windowOf(recipeOf(shot)) ? {...shot.recipe, ...(({time_s, time_max_s}) => ({time_s, time_max_s, shot_time_window: true}))(recipeOf(shot))} : shot?.recipe;
+const aim = recipe => { const w = windowOf(recipe); return w ? 'aim ' + plain(w[0]) + '–' + plain(w[1]) + ' s' : 'brew time'; };
+function timing(recipe, seconds) {
+  const w = windowOf(recipe); if (!w || !(seconds >= 10)) return null; // Anything shorter was stopped by hand.
+  const s = Math.round(seconds * 10) / 10;
+  return s < w[0] ? {off: (w[0] - s).toFixed(1) + ' s fast', tip: 'Try one step finer.'} : s > w[1] ? {off: (s - w[1]).toFixed(1) + ' s slow', tip: 'Try one step coarser.'} : {off: '', tip: 'Keep this grind.'};
 }
-let lastFrame = 0;
-function frame(now) {
-  requestAnimationFrame(frame);
-  if (view !== 'live') return;
-  const ease = still.matches ? 1 : 1 - Math.exp(-Math.min(100, now - lastFrame) / 260); lastFrame = now;
-  scene.part += (scene.goal - scene.part) * ease;
-  const p = scene.part, move = scene.running && !still.matches;
-  $('ring').setAttribute('stroke-dasharray', `${RING * p} ${RING}`); $('ring').style.opacity = p < .004 ? 0 : 1;
-  $('grind-scene').style.display = scene.kind === 'grind' ? '' : 'none'; $('brew-scene').style.display = scene.kind === 'brew' ? '' : 'none';
-  if (scene.kind === 'grind') {
-    const top = 212 - 60 * p, peak = p < .005 ? 0 : 10 * Math.min(1, p * 4);
-    $('pile').setAttribute('d', p < .005 ? '' : `M80 214V${top + peak}Q130 ${top - peak} 180 ${top + peak}V214z`);
-    for (const b of bits) {
-      const q = (now / 520 + b.offset) % 1;
-      b.node.setAttribute('cx', 130 + b.x * (.5 + q * .8)); b.node.setAttribute('cy', 78 + (top - 80) * q * q); b.node.style.display = move ? '' : 'none';
+const favouriteOf = (recipe, not) => recipe && shots.find(s => s.favourite && s.id !== not && s.recipe?.id === recipe.id);
+
+// The ring --------------------------------------------------------------------------
+// Copper is weight toward the target. Green is time, and its pale part is the recipe's time window.
+const R1 = 2 * Math.PI * 134, R2 = 2 * Math.PI * 114;
+const clamp = v => Math.max(0, Math.min(1, v || 0));
+const trace = rows => rows.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+const CUP = 'M86 142h88q0 58-29 67h-30q-29-9-29-67z', GLASS = 'M84 136h92l-8 72q-1 7-8 7h-60q-7 0-8-7z';
+const cupHalf = y => 44 * Math.sqrt(Math.max(0, 1 - Math.pow(clamp((y - 142) / 67), 2.2) * .88));
+function bowl(a, b) {
+  const l = [], r = [];
+  for (let i = 0; i <= 10; i++) { const y = a + (b - a) * i / 10; l.push([130 - cupHalf(y) + 1.5, y]); r.unshift([130 + cupHalf(y) - 1.5, y]); }
+  return trace(l.concat(r)) + 'z';
+}
+class Ring {
+  constructor(box, label) {
+    box.innerHTML = `<svg viewBox="0 0 300 300" role="img" aria-label="${label}"><circle cx="150" cy="150" r="134" fill="none" stroke="#e3ebe5" stroke-width="15"/>
+<g data-p="time"><circle cx="150" cy="150" r="114" fill="none" stroke="#e3ebe5" stroke-width="7"/><circle data-p="band" cx="150" cy="150" r="114" fill="none" stroke="${BAND}" stroke-width="13"/><circle data-p="inner" cx="150" cy="150" r="114" fill="none" stroke-width="7" stroke-linecap="round" transform="rotate(-90 150 150)"/></g>
+<circle data-p="outer" cx="150" cy="150" r="134" fill="none" stroke="${COPPER}" stroke-width="15" stroke-linecap="round" transform="rotate(-90 150 150)"/>
+<g data-p="heat" text-anchor="middle" font-family="Space Grotesk, sans-serif"><text data-p="count" x="150" y="156" font-size="76" font-weight="700" fill="#16201b" letter-spacing="-3"></text><text x="150" y="188" font-size="19" font-weight="500" fill="#56635b">seconds</text></g>
+<g data-p="grind" transform="translate(38 36) scale(.86)"><path d="M101 36h58l-11 30h-36z" fill="#7d8f85"/><path d="M136 36h23l-11 30h-12z" fill="#4f6258"/><rect x="118" y="66" width="24" height="10" rx="2" fill="#4f6258"/><path data-p="dust" stroke="#8a5a36" stroke-width="4.4" stroke-linecap="round" fill="none"/><path d="${GLASS}" fill="#dfe7e2"/><path data-p="pile" fill="#6b4226"/><path d="${GLASS}" fill="none" stroke="#7d8f85" stroke-width="3.5"/><rect x="77" y="130" width="106" height="8" rx="4" fill="#7d8f85"/></g>
+<g data-p="brew" transform="translate(38 36) scale(.86)"><rect x="36" y="53" width="58" height="12" rx="6" fill="#4f6258"/><rect x="82" y="30" width="96" height="18" rx="6" fill="#4f6258"/><path d="M90 48h80v20q0 7-7 7H97q-7 0-7-7z" fill="#7d8f85"/><path d="M145 48h25v20q0 7-7 7h-18z" fill="#4f6258" opacity=".5"/><ellipse cx="130" cy="75" rx="33" ry="4.5" fill="#3a2113"/><path data-p="cone" fill="#9a5622"/><path data-p="stream" fill="none" stroke="#9a5622" stroke-width="4.2" stroke-linecap="round"/><ellipse cx="130" cy="214" rx="60" ry="6" fill="#d8e1db"/><path d="M174 152q27-2 22 20t-34 18" fill="none" stroke="#a9b9af" stroke-width="7"/><path d="${CUP}" fill="#fbfaf7"/><path data-p="coffee" fill="#4a2713"/><path data-p="crema" fill="#d0924c"/><path d="${CUP}" fill="none" stroke="#a9b9af" stroke-width="3.5"/></g>
+<g data-p="play"><circle cx="150" cy="150" r="46" fill="#24674a"/><path d="M137 127v46l38-23z" fill="#fff"/></g></svg>`;
+    this.p = {}; for (const node of box.querySelectorAll('[data-p]')) this.p[node.dataset.p] = node;
+  }
+  arc(name, part, length) { this.p[name].setAttribute('stroke-dasharray', `${length * clamp(part)} ${length * 2}`); this.p[name].style.opacity = part > .004 ? 1 : 0; }
+  // scene: heat, grind or brew. Every other value is a part of a whole, from 0 to 1.
+  draw({scene, outer = 0, inner = null, color = GREEN, win = null, running = false, count = '', play = false}, now) {
+    const p = this.p, move = running && !still.matches;
+    for (const name of ['heat', 'grind', 'brew']) p[name].style.display = scene === name && !play ? '' : 'none';
+    p.play.style.display = play ? '' : 'none'; p.time.style.display = inner === null ? 'none' : '';
+    this.arc('outer', outer, R1); this.arc('inner', inner, R2); p.inner.setAttribute('stroke', color);
+    p.band.style.display = win ? '' : 'none';
+    if (win) { p.band.setAttribute('stroke-dasharray', `${R2 * (win[1] - win[0])} ${R2 * 2}`); p.band.setAttribute('transform', `rotate(${win[0] * 360 - 90} 150 150)`); }
+    if (scene === 'heat') p.count.textContent = count;
+    if (scene === 'grind') {
+      const part = clamp(outer), top = 208 - 60 * part, t = now / 1000; let dust = '';
+      if (move) for (let i = 0; i < 30; i++) { const q = (t * 1.9 + i / 30) % 1; dust += 'M' + (130 + ((i * i * 7 + i * 3) % 23 - 11) * (.4 + q * .9)).toFixed(1) + ' ' + (80 + (top - 82) * q * q).toFixed(1) + 'h.01'; }
+      p.dust.setAttribute('d', dust);
+      const y = 212 - 60 * part, side = v => 84 + 8 * (v - 136) / 72;
+      p.pile.setAttribute('d', part > .01 ? `M${side(y + 6) + 2} ${y + 6}Q130 ${y - 9} ${258 - side(y + 6)} ${y + 6}L167 209Q166 213 160 213H100Q94 213 93 209z` : '');
     }
-  } else {
-    const y = 204 - 50 * p, sway = move ? Math.sin(now / 190) * 1.2 : 0;
-    $('espresso').setAttribute('y', y); $('crema').setAttribute('y', y); $('crema').style.display = p > .02 ? '' : 'none';
-    // A bottomless basket: the coffee gathers under the middle and falls as one stream.
-    const shown = scene.running ? '' : 'none'; $('cone').style.display = shown; $('stream').style.display = shown;
-    $('cone').setAttribute('d', `M106 79Q${124 + sway} 83 ${128 + sway} 99L${132 + sway} 99Q${136 + sway} 83 154 79Q130 84 106 79z`);
-    $('stream').setAttribute('d', `M${130 + sway} 96Q${130 - sway} ${(96 + y) / 2} 130 ${y + 1}`); $('stream').setAttribute('stroke-width', 3.6 + (move ? Math.sin(now / 240) * .6 : 0));
+    if (scene === 'brew') {
+      const part = clamp(outer), y = 207 - 46 * part, sway = move ? Math.sin(now / 192) * 1.2 : 0;
+      p.coffee.setAttribute('d', part > .01 ? bowl(y, 208) : ''); p.crema.setAttribute('d', part > .03 ? bowl(y, Math.min(207, y + 5.5)) : '');
+      p.cone.setAttribute('d', running ? `M104 76Q${123 + sway} 81 ${127.5 + sway} 99L${132.5 + sway} 99Q${137 + sway} 81 156 76Q130 82 104 76z` : '');
+      p.stream.setAttribute('d', running ? `M${130 + sway} 96Q${130 - sway} ${(96 + y) / 2} 130 ${y + 1}` : '');
+    }
   }
 }
-requestAnimationFrame(frame);
+const timeScale = recipe => windowOf(recipe)?.[1] || 30;
+const winPart = recipe => { const w = windowOf(recipe); return w && [w[0] / w[1], 1]; };
+function numbers(box, first, under, second, below) {
+  if (!box.firstChild) for (const unit of ['g', 's']) box.append(el('div', {}, el('b', {}, el('u'), el('i', {}, unit)), el('span')));
+  [[first, under], [second, below]].forEach(([value, text], i) => { const cell = box.children[i]; cell.querySelector('u').textContent = value; cell.lastChild.textContent = text; });
+}
+
+// Record ------------------------------------------------------------------------------
+const recipeOf = shot => catalog.recipes.find(r => r.id === shot?.recipe?.id);
+const chosenRecipe = () => catalog.recipes.find(r => r.id === catalog.selected);
+const shotName = shot => shot.recipe?.name || shot.bag?.name || 'Shot';
+const liveRing = new Ring($('ring'), 'Weight and time, toward the recipe');
+const rec = {step: 'ready', outer: 0, inner: 0, goal: 0, at: 0, from: 0, dose: []};
+// What the machine is doing, as one of the six pictures.
+function stepNow() {
+  const phase = state.recording ? state.phase : null, last = state.last_shot;
+  if (phase === 'grinding') return 'grind';
+  if (phase === 'ground') return 'ground';
+  if (['taring', 'brewing', 'settling'].includes(phase)) return 'brew';
+  if (state.warming != null) return 'heat';
+  if (last && state.status === 'Shot saved' && Date.now() - new Date(last.start_utc || last.saved_at) < 6e5) return 'saved';
+  return 'ready';
+}
+function renderRecord(off, fresh) {
+  const live = state.live || {}, step = stepNow(), recipe = step === 'saved' ? judge(state.last_shot) : chosenRecipe(), rows = state.samples || [], last = state.last_shot, heard = performance.now();
+  if (step !== rec.step) { rec.outer = rec.inner = 0; rec.warm = null; if (step === 'grind') rec.dose = []; }
+  rec.step = step; rec.recipe = recipe; rec.running = false; rec.phase = state.phase; rec.heard = heard;
+  $('title').textContent = {heat: 'Warming up', ready: state.recording ? ({steaming: 'Steaming', hot_water: 'Hot water', cleaning: 'Cleaning'}[state.phase] || 'Ready') : 'Record', grind: 'Grinding', ground: 'Ground', brew: 'Brewing', saved: 'Shot saved'}[step];
+  let line = '';
+  if (step === 'grind' || step === 'ground') {
+    if (step === 'grind' && Number.isFinite(live.dose) && Number.isFinite(live.grind_elapsed) && live.grind_elapsed > (rec.dose.at(-1)?.[0] ?? -1)) rec.dose.push([live.grind_elapsed, Math.max(0, live.dose)]);
+    rec.running = step === 'grind'; rec.goal = live.dose > 0 && live.dose_target > 0 ? live.dose / live.dose_target : step === 'ground' && !Number.isFinite(live.dose) ? rec.goal : 0;
+    numbers($('nums'), num(Math.max(0, live.dose)), 'of ' + plain(live.dose_target) + ' g', num(live.grind_elapsed), step === 'grind' ? 'grinding' : 'grind time');
+    if (step === 'ground') line = Number.isFinite(live.dose) ? 'Brew when you’re ready' : 'The cup moved before the dose settled';
+  } else if (step === 'brew') {
+    const weight = state.phase === 'taring' ? 0 : Math.max(0, live.weight || 0), target = live.yield_target || recipe?.yield_g;
+    rec.running = state.phase === 'brewing' && weight >= .15; rec.goal = target > 0 ? weight / target : 0;
+    rec.sec = rows.at(-1)?.[0] || 0; rec.age = state.age || 0;
+    numbers($('nums'), weight.toFixed(1), 'of ' + plain(target) + ' g', rec.sec.toFixed(1), aim(recipe));
+    if (state.phase === 'settling') line = 'Final drips'; else if (weight < .3) line = 'Waiting for the first drops';
+  } else if (step === 'saved') {
+    const target = last.recipe?.yield_g || last.yield_target;
+    rec.goal = target > 0 ? last.settled_yield / target : 1; rec.sec = last.stop_elapsed;
+    numbers($('nums'), num(last.settled_yield), 'of ' + plain(target) + ' g', num(last.stop_elapsed), aim(recipe));
+  } else {
+    rec.goal = 0; $('nums').replaceChildren();
+    if (step === 'heat') { const s = state.warming; if (rec.warm == null || heard / 1000 - s < rec.warm || s < rec.seen) rec.warm = heard / 1000 - s; rec.seen = s; rec.heat = live.heating || [0, 0]; }
+    else line = state.paired === false ? 'Pair your machine in Settings' : !state.recording ? (/^(Shot saved|Disconnected|Ready to record)$/.test(state.status || '') ? 'Press Start, then grind and brew' : state.status) : /^(Waiting for a shot|Shot saved)$/.test(state.status) ? 'Grind when you’re ready' : state.status;
+  }
+  $('rec-line').textContent = line;
+  const temps = ['heat', 'ready'].includes(step) && fresh;
+  stats($('rec-temps'), temps ? [['Brew', num(live.boiler, ' °C'), COPPER], ['Group', num(live.group, ' °C'), GREEN], ['Steam', num(live.steam, ' °C'), SLATE]] : []);
+  // Graphs
+  const brew = step === 'brew' || step === 'saved', grinding = step === 'grind' || step === 'ground', heat = step === 'heat';
+  $('graph-card').hidden = !(brew || grinding || heat); $('flow-part').hidden = !brew; $('graph-card').classList.toggle('short', step === 'saved');
+  if (brew) {
+    const favourite = favouriteOf(recipe, state.last_saved === undefined || step === 'brew' ? null : state.last_saved);
+    $('graph-title').textContent = step === 'saved' ? 'Your shot, grams' : 'Cup weight, grams'; $('graph-key').textContent = favourite ? 'Dashed: your favourite' : '';
+    const seconds = Math.max(35, (windowOf(recipe)?.[1] || 0) + 5), shown = step === 'saved' ? last.samples : rows;
+    chart('live-graph', [favourite && dashed(favourite.curve), weightLine(shown, COPPER, {dot: true})].filter(Boolean), {target: (step === 'saved' ? last.yield_target : live.yield_target) || recipe?.yield_g, floor: 40, step: 20, seconds, win: windowOf(recipe)});
+    chart('flow-graph', [flowLine(flow(shown, step === 'brew').filter(r => step === 'brew' || r[0] <= (last.stop_elapsed ?? Infinity)))], {...flowOptions, seconds, times: false});
+  } else if (grinding) {
+    $('graph-title').textContent = 'Dose, grams'; $('graph-key').textContent = 'Dashed: target';
+    chart('live-graph', [weightLine(rec.dose, COPPER, {dot: true, gap: 0})], {target: live.dose_target, floor: 20, step: 10, seconds: 10});
+  } else if (heat) { $('graph-title').textContent = 'Boiler temperatures'; $('graph-key').textContent = ''; heatChart('live-graph'); }
+  $('live-stats').hidden = step !== 'brew';
+  if (step === 'brew') stats($('live-stats'), [['Cup flow', num(state.flow, ' g/s')], ['Water in', num(live.water, ' ml/s')], ['Brew boiler', num(live.boiler, ' °C')]]);
+  // After a shot
+  const saved = step === 'saved'; $('saved-note').hidden = $('after').hidden = !saved;
+  if (saved) renderSaved(last);
+  $('last-shot').hidden = step !== 'ready' || !shots.length; $('care-line').hidden = step !== 'ready' || !care;
+  if (step === 'ready' && shots.length) { const s = shots[0], key = s.id; if ($('last-shot').dataset.key !== key) { $('last-shot').dataset.key = key; $('last-shot').replaceChildren(el('span', {}, el('small', {}, 'Last shot, ' + when(s.saved_at)), num(s.weight, ' g') + ' in ' + num(s.elapsed, ' s')), spark(s)); $('last-shot').onclick = () => openShot(s.id); } }
+  if (care) $('care-line').replaceChildren(el('span', {}, el('small', {}, 'Care'), backflushDue().short));
+  $('live-recipe').hidden = saved || (step === 'brew' && innerHeight < 700); renderLiveRecipe(step);
+  // Buttons
+  $('start').hidden = !!state.recording; $('start').disabled = off || state.paired === false;
+  $('disconnect').hidden = !state.recording || state.stay; $('disconnect').disabled = off;
+  $('stay').disabled = off || state.paired === false; $('stay').checked = !!state.stay; $('stay-note').hidden = !!state.recording;
+}
+function renderSaved(last) {
+  const row = shots.find(s => s.id === state.last_saved) || {}, t = timing(judge(last), last.stop_elapsed), target = last.recipe?.yield_g || last.yield_target;
+  const over = last.settled_yield - (last.recipe?.yield_max_g || target), under = target - last.settled_yield, close = over <= 1.5 && under <= 1.5, good = close && (!t || !t.off);
+  const key = JSON.stringify([state.last_saved, row.taste, row.favourite, t, close]); if ($('saved-note').dataset.key === key) return; $('saved-note').dataset.key = key;
+  const note = $('saved-note'); note.classList.toggle('off', !good);
+  note.innerHTML = good ? '<svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="17" fill="#fff" opacity=".2"/><path d="M10 17.5l5 5 9.5-10.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '';
+  const head = good ? (t ? 'Both rings on target' : 'On weight') : t?.off ? t.off[0].toUpperCase() + t.off.slice(1) + '. ' + t.tip : over > 1.5 ? num(over, ' g') + ' over your yield' : num(under, ' g') + ' under your yield';
+  note.append(el('div', {}, el('strong', {}, head), el('span', {}, (good && t ? t.tip + ' ' : '') + 'Saved to your shots.')));
+  tastePills($('live-taste'), ['Sour', 'Balanced', 'Bitter'], row.taste, taste => quickReview(state.last_saved, {taste}));
+  $('live-favourite').textContent = row.favourite ? '★ Favourite' : '☆ Favourite'; $('live-favourite').onclick = () => quickReview(state.last_saved, {favourite: !row.favourite});
+  $('live-open').onclick = () => openShot(state.last_saved);
+}
+function tastePills(box, names, chosen, pick) {
+  if (chosen && !names.includes(chosen)) names = [...names, chosen];
+  box.replaceChildren(...names.map(name => el('button', {type: 'button', ariaPressed: String(name === chosen), onclick: () => pick(name === chosen ? '' : name)}, name)));
+}
+async function quickReview(id, change) {
+  try { const s = await read('shots/' + encodeURIComponent(id)); if (await act('review', {id, notes: s.notes || '', rating: s.rating || 0, favourite: !!s.favourite, recipe_id: null, ...change})) await load(); }
+  catch (error) { message(error.message); }
+}
+let lastFrame = 0, replay = null;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const gone = Math.min(100, now - lastFrame), ease = still.matches ? 1 : 1 - Math.exp(-gone / 260); lastFrame = now;
+  if (view === 'detail') drawReplay(now);
+  if (view !== 'live') return;
+  rec.outer += (clamp(rec.goal) - rec.outer) * ease;
+  const step = rec.step, scale = timeScale(rec.recipe), win = winPart(rec.recipe);
+  if (step === 'heat') {
+    rec.inner += (clamp(rec.heat?.[1] / 100) - rec.inner) * ease; rec.outer += (clamp(rec.heat?.[0] / 100) - rec.outer) * ease;
+    liveRing.draw({scene: 'heat', outer: rec.outer, inner: rec.inner, color: SLATE, count: String(Math.max(0, Math.round(now / 1000 - rec.warm)))}, now);
+  } else if (step === 'brew' || step === 'saved') {
+    // Readings come twice a second. The clock runs on in between, but never far ahead of them.
+    const sec = step === 'brew' && rec.phase === 'brewing' ? rec.sec + Math.min(1.2, rec.age + (now - rec.heard) / 1000) : rec.sec || 0;
+    if (step === 'brew' && $('nums').children[1]) $('nums').children[1].querySelector('u').textContent = sec.toFixed(1);
+    liveRing.draw({scene: 'brew', outer: rec.outer, inner: sec / scale, win, running: rec.running}, now);
+  } else liveRing.draw({scene: 'grind', outer: rec.outer, running: rec.running}, now);
+}
+function renderLiveRecipe(step) {
+  const recipe = chosenRecipe(), box = $('live-recipe'), full = step === 'ready', key = JSON.stringify([full, canApply(), recipe, bagOf(recipe), shots.length, new Date().getDate()]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key; box.classList.toggle('wide-card', full);
+  const pick = el('button', {onclick: () => show('recipes')}, recipe ? 'Change' : 'Choose a recipe');
+  if (!recipe) { box.replaceChildren(el('div', {class: 'bar'}, el('p', {class: 'muted'}, 'No recipe chosen for the next shot'), pick)); return; }
+  const bag = bagOf(recipe), days = bag?.roast_date ? ' · ' + many(daysSince(bag.roast_date), 'day') + ' since roast' : '';
+  const info = el('div', {}, el('h2', {}, recipe.name), el('p', {class: 'muted'}, (!bag ? 'No bag set' : bag.name !== recipe.name ? bag.name : bag.brand || bag.name) + days));
+  if (!full) info.append(el('p', {class: 'facts'}, plain(recipe.dose_g) + ' → ' + range(recipe.yield_g, recipe.yield_max_g, ' g') + ' · ' + plain(recipe.brew_c) + ' °C · grind ' + recipe.grind));
+  else { const facts = el('div', {class: 'stats three'}); stats(facts, recipeFacts(recipe)); info.append(facts); }
+  box.replaceChildren(el('div', {class: 'quick'}, photo(recipe), info));
+  if (full) { if (recipe.notes) box.append(el('p', {class: 'muted pre notes'}, recipe.notes)); box.append(el('div', {class: 'pair'}, canApply() ? el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine') : el('span'), pick)); }
+}
 
 // Screens --------------------------------------------------------------------------
-const recipeOf = shot => catalog.recipes.find(r => r.id === shot?.recipe?.id);
-const shotName = shot => shot.recipe?.name || shot.bag?.name || 'Shot';
 function render() {
   const live = state.live || {}, fresh = state.recording && state.age != null && state.age < 4;
-  $('status').textContent = !online ? 'Connecting to the App' : state.paired === false ? 'Not paired yet' : state.recording || !/^(Shot saved|Disconnected)$/.test(state.status || '') ? state.status : 'Ready to record';
+  $('status').textContent = !online ? 'Offline' : state.paired === false ? 'Not paired' : fresh ? 'Connected' : state.recording ? 'Connecting' : 'Not connected'; $('status').classList.toggle('on', !!fresh);
   const alert = !fresh ? '' : live.tank_missing ? 'The water tank is out.' : live.no_flow ? 'The machine reports no water flow.' : live.water_low ? 'The water tank is low.' : live.error ? 'The machine reports error E1 · 0x' + live.error.toString(16).toUpperCase().padStart(4, '0') + '.' : '';
   $('alert').textContent = alert; $('alert').hidden = !alert;
   const off = busy || !online || !!state.tasks?.job?.running;
   renderTask();
-  if (view === 'home') renderHome();
-  if (view === 'live') {
-    liveScene();
-    $('start').hidden = !!state.recording; $('start').disabled = off || state.paired === false;
-    $('disconnect').hidden = !state.recording || state.stay; $('disconnect').disabled = off;
-    $('stay').disabled = off || state.paired === false; $('stay').checked = !!state.stay;
-    const rows = state.samples || [], grinding = ['grinding', 'ground'].includes(state.phase);
-    chart('live-graph', [weightLine(rows)], {target: live.yield_target || state.last_shot?.yield_target});
-    chart('flow-graph', [{rows: flow(rows, true), color: '#206951'}], flowOptions);
-    stats($('live-stats'), [
-      ['Time', num(grinding ? live.grind_elapsed : state.status === 'Shot saved' && state.last_shot ? state.last_shot.stop_elapsed : rows.at(-1)?.[0], ' s')],
-      grinding ? ['Grind setting', String(live.grind_setting ?? '—')] : ['Cup flow', num(state.recording ? state.flow : null, ' g/s')],
-      ['Brew boiler', fresh ? num(live.boiler, ' °C') : '—'], ['Group head', fresh ? num(live.group, ' °C') : '—'], ['Steam boiler', fresh ? num(live.steam, ' °C') : '—']]);
-    renderLiveRecipe();
-  }
+  if (view === 'live') renderRecord(off, fresh);
   if (view === 'care') renderCareLive();
   if (view === 'settings') {
     $('pair-card').hidden = !connection; $('integration-info').hidden = !connection; $('pair-pick').hidden = !connection?.can_pair;
@@ -269,35 +380,7 @@ function render() {
     $('version').textContent = state.version ? 'Meraki Companion for Home Assistant ' + state.version : '';
   }
 }
-function renderLiveRecipe() {
-  const recipe = catalog.recipes.find(r => r.id === catalog.selected), box = $('live-recipe'), key = JSON.stringify([canApply(), recipe, bagOf(recipe), shots.length, new Date().getDate()]);
-  if (box.dataset.key === key) return;
-  box.dataset.key = key;
-  const pick = el('button', {onclick: () => show('recipes')}, recipe ? 'Change' : 'Choose a recipe');
-  if (!recipe) { box.replaceChildren(el('div', {}, el('div', {class: 'bar'}, el('p', {class: 'muted'}, 'No recipe chosen for the next shot'), pick))); return; }
-  const facts = el('div', {class: 'facts'});
-  facts.append(...recipeFacts(recipe).map(([name, value]) => el('div', {}, el('span', {}, name), el('strong', {}, value))));
-  const info = el('div', {}, el('div', {class: 'bar'}, el('div', {}, el('h2', {}, recipe.name), el('p', {class: 'muted'}, beanName(bagOf(recipe)) || 'No bag set')), el('div', {class: 'row'}, canApply() && el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine'), pick)), facts, el('p', {class: 'muted'}, beanLines(recipe).join(' · ')));
-  if (recipe.notes) info.append(el('p', {class: 'muted pre notes'}, recipe.notes));
-  box.replaceChildren(photo(recipe), info);
-}
-function renderHome() {
-  const row = shots[homeIndex];
-  $('home-title').textContent = homeIndex ? 'Earlier shot' : 'Last shot';
-  $('home-caption').textContent = row ? shotName(row) + ' · ' + when(row.saved_at) : 'Your first shot will appear here.';
-  $('newer').disabled = !homeIndex; $('older').disabled = homeIndex >= shots.length - 1;
-  $('home-open').disabled = !row; $('home-compare').disabled = shots.length < 2;
-  chart('home-graph', [{rows: row?.curve || [], color: COPPER}], {target: row?.recipe?.yield_g});
-  stats($('home-stats'), [['Time', num(row?.elapsed, ' s')], ['In the cup', num(row?.weight, ' g')], ['Recipe dose', num(row?.recipe?.dose_g, ' g')]]);
-  $('home-live-note').textContent = state.recording ? state.status : state.paired === false ? 'Pair your machine first' : 'Ready when you are';
-  const next = catalog.recipes.find(r => r.id === catalog.selected), key = JSON.stringify(next || 0) + catalog.recipes.length;
-  if ($('home-recipe').dataset.key !== key) {
-    $('home-recipe').dataset.key = key;
-    $('home-recipe').replaceChildren(photo(next), el('div', {}, el('span', {class: 'muted'}, next ? 'Next shot' : 'No recipe selected'), el('br'), el('strong', {}, next?.name || 'Choose a recipe'), el('br'), el('span', {class: 'muted'}, next ? beanName(bagOf(next)) : many(catalog.recipes.length, 'recipe') + ' saved')));
-  }
-  $('home-care').textContent = care ? backflushDue().short : '';
-}
-const recipeFacts = recipe => [['Dose', plain(recipe.dose_g) + ' g'], ['Yield', range(recipe.yield_g, recipe.yield_max_g, ' g')], ['Time', range(recipe.time_s, recipe.time_max_s, ' s')], ['Grind', String(recipe.grind)], ['Temperature', plain(recipe.brew_c) + ' °C'], ['Pre-infusion', {on: 'On', off: 'Off'}[recipe.preinfusion_mode] || 'Not set']];
+const recipeFacts = recipe => [['Dose', plain(recipe.dose_g) + ' g'], ['Yield', range(recipe.yield_g, recipe.yield_max_g, ' g')], ['Time', range(recipe.time_s, recipe.time_max_s, ' s')], ['Grind', String(recipe.grind)], ['Temp', plain(recipe.brew_c) + ' °C'], ['Pre-inf.', {on: 'On', off: 'Off'}[recipe.preinfusion_mode] || 'Not set']];
 function beanLines(recipe) {
   const bag = bagOf(recipe), mine = shots.filter(s => s.recipe?.id === recipe.id), beans = [];
   for (const [key, label, tail] of [['roast_date', 'Roasted', ' since roast'], ['opened_date', 'Opened', ' since opening']]) if (bag?.[key]) {
@@ -315,43 +398,72 @@ function renderRecipes() {
     $('recipe-main').replaceChildren(el('div', {class: 'card'}, el('p', {}, 'No recipes yet. Add one, or bring in your phone\'s recipes and bag photos from Settings.')));
     return;
   }
-  const bag = bagOf(recipe), info = el('div'), facts = el('div', {class: 'stats'}), beans = beanLines(recipe);
+  const bag = bagOf(recipe), info = el('div'), facts = el('div', {class: 'stats three'}), beans = beanLines(recipe), chosen = catalog.selected === recipe.id, picture = photo(recipe);
+  if (chosen) picture.append(el('div', {class: 'badge'}, 'Your next shot'));
   stats(facts, recipeFacts(recipe));
-  info.append(el('p', {class: 'muted'}, beanName(bag) || 'No bag set'), el('h2', {}, recipe.name), facts, el('h3', {}, 'Beans'));
-  info.append(el('p', {class: 'muted pre'}, beans.join('\n')));
+  info.append(el('h2', {}, recipe.name), el('p', {class: 'muted'}, beanName(bag) || 'No bag set'), facts, el('p', {class: 'muted pre gap-top'}, beans.join('\n')));
   if (recipe.notes) info.append(el('h3', {}, 'Notes'), el('p', {class: 'muted pre'}, recipe.notes));
-  const chosen = catalog.selected === recipe.id, use = el('button', {}, chosen ? '✓ Labels your next shot' : 'Use for next shot');
+  const use = el('button', {}, chosen ? 'Don\'t use for next shot' : 'Use for next shot');
   use.onclick = async () => { if (await act('recipe-select', {id: chosen ? null : recipe.id}, chosen ? 'No recipe selected' : 'Your next shot will be saved with ' + recipe.name + '.')) await load(); };
-  info.append(el('div', {class: 'row gap-top'}, canApply() && el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine'), use, el('button', {onclick: () => edit(recipe)}, 'Edit')));
-  $('recipe-main').replaceChildren(el('div', {class: 'card featured'}, photo(recipe), info));
+  info.append(el('div', {class: 'pair'}, canApply() ? el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine') : use, el('button', {onclick: () => edit(recipe)}, 'Edit')));
+  if (canApply()) info.append(el('div', {class: 'gap-top'}, use));
+  $('recipe-main').replaceChildren(el('div', {class: 'card featured'}, picture, info));
   if (rows.length > 1) for (const r of rows) {
-    const card = el('button', {ariaPressed: r === recipe}, photo(r), el('div', {}, el('strong', {}, r.name), el('br'), el('span', {class: 'muted'}, plain(r.dose_g) + ' g → ' + range(r.yield_g, r.yield_max_g, ' g') + (r.id === catalog.selected ? ' · next' : ''))));
+    const card = el('button', {ariaPressed: r === recipe}, photo(r), el('div', {}, el('strong', {}, r.name), el('br'), el('span', {class: 'muted'}, plain(r.dose_g) + ' → ' + range(r.yield_g, r.yield_max_g, ' g') + (r.id === catalog.selected ? ' · next' : ''))));
     card.onclick = () => { shown = r.id; message(''); renderRecipes(); $('recipe-main').scrollIntoView({block: 'nearest'}); };
     $('recipe-list').append(card);
   }
 }
-function spark(curve) {
-  const node = document.createElementNS(SVG, 'svg'), path = document.createElementNS(SVG, 'path');
-  const end = Math.max(1, curve.at(-1)?.[0] || 1), high = Math.max(1, ...curve.map(r => r[1]));
-  node.setAttribute('viewBox', '0 0 84 44'); node.setAttribute('width', '84'); node.setAttribute('height', '44'); node.setAttribute('aria-hidden', 'true');
-  path.setAttribute('d', curve.map((r, i) => (i ? 'L' : 'M') + (2 + 80 * r[0] / end).toFixed(1) + ' ' + (41 - 38 * Math.max(0, r[1]) / high).toFixed(1)).join(''));
-  path.setAttribute('fill', 'none'); path.setAttribute('stroke', COPPER); path.setAttribute('stroke-width', '2'); path.setAttribute('stroke-linejoin', 'round'); node.append(path);
+
+// Shots ------------------------------------------------------------------------------
+function svg(name, props, ...children) { const node = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(props)) node.setAttribute(k, v); node.append(...children); return node; }
+function spark(shot) {
+  const curve = shot.curve, win = windowOf(judge(shot)), end = Math.max(1, curve.at(-1)?.[0] || 1, win?.[1] || 0), high = Math.max(1, ...curve.map(r => r[1])) * 1.06;
+  const x = t => 2 + 92 * t / end, y = v => 50 - 46 * Math.max(0, v) / high, line = trace(curve.map(r => [x(r[0]), y(r[1])]));
+  const node = svg('svg', {viewBox: '0 0 96 54', width: 96, height: 54, 'aria-hidden': 'true'});
+  if (win) node.append(svg('rect', {x: x(win[0]), y: 2, width: x(win[1]) - x(win[0]), height: 48, fill: '#d5e9dd'}));
+  if (curve.length) node.append(svg('path', {d: line + `L${x(curve.at(-1)[0])} 50L2 50z`, fill: COPPER, opacity: .16}), svg('path', {d: line, fill: 'none', stroke: COPPER, 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
   return node;
 }
+const dayName = utc => { const d = daysAgo(utc); return d < 1 ? 'Today' : d === 1 ? 'Yesterday' : new Date(utc).toLocaleDateString([], {weekday: 'long', month: 'short', day: 'numeric', year: new Date(utc).getFullYear() === new Date().getFullYear() ? undefined : 'numeric'}); };
+const clock = utc => new Date(utc).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+let onlyFavourites = false;
 function renderShots() {
-  const rows = shots.filter(s => !$('only-favourites').checked || s.favourite);
-  $('shot-list').replaceChildren(...rows.slice(0, shotLimit).map(s => {
-    const card = el('button', {}, el('span', {}, el('strong', {}, (s.favourite ? '★ ' : '') + shotName(s)), el('span', {class: 'muted'}, num(s.weight, ' g') + ' in ' + num(s.elapsed, ' s')), el('span', {class: 'muted'}, when(s.saved_at))), spark(s.curve));
-    card.onclick = () => openShot(s.id); return card;
-  }));
-  if (!rows.length) $('shot-list').append(el('p', {class: 'muted'}, shots.length ? 'No favourites yet.' : 'Your first shot will appear here.'));
+  const rows = shots.filter(s => !onlyFavourites || s.favourite), list = $('shot-list'); let day = '';
+  list.replaceChildren();
+  for (const s of rows.slice(0, shotLimit)) {
+    const name = dayName(s.saved_at), t = timing(judge(s), s.elapsed);
+    if (name !== day) { day = name; list.append(el('h3', {}, name)); }
+    const title = el('strong', {}, shotName(s)); if (s.favourite) title.append(el('span', {class: 'star'}, ' ★'));
+    const card = el('button', {}, spark(s), el('span', {}, title, el('small', {}, clock(s.saved_at) + (s.taste ? ' · ' + s.taste : '')), t && el('small', {class: t.off ? 'off' : 'hit'}, t.off || 'On target')), el('span', {}, el('strong', {}, num(s.weight, ' g')), num(s.elapsed, ' s')));
+    card.onclick = () => openShot(s.id); list.append(card);
+  }
+  if (!rows.length) list.append(el('p', {class: 'muted'}, shots.length ? 'No favourites yet.' : 'Your first shot will appear here.'));
   $('more-shots').hidden = rows.length <= shotLimit; $('compare').disabled = shots.length < 2;
+  const [all, favourites] = $('shot-filter').children; all.setAttribute('aria-pressed', !onlyFavourites); favourites.setAttribute('aria-pressed', onlyFavourites);
+  drawDialing();
 }
+// The last shots of one recipe against its time window.
+function drawDialing() {
+  const box = $('dialing'), recipe = [chosenRecipe(), ...catalog.recipes].find(r => windowOf(r) && shots.filter(s => s.recipe?.id === r.id).length > 2);
+  box.hidden = !recipe; if (!recipe) return;
+  const rows = shots.filter(s => s.recipe?.id === recipe.id && s.elapsed >= 10).slice(0, 14).reverse(), win = windowOf(recipe), width = Math.max(260, (box.clientWidth || $('shots').clientWidth) - 30), height = 132;
+  if (rows.length < 3) { box.hidden = true; return; }
+  const times = rows.map(s => s.elapsed), low = Math.min(win[0], ...times) - 1.5, high = Math.max(win[1], ...times) + 1.5;
+  const x = i => 40 + (width - 60) * i / (rows.length - 1), y = v => 8 + 96 * (high - v) / (high - low);
+  const node = svg('svg', {viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': 'Brew times of the last shots against the time window'});
+  node.append(svg('rect', {x: 28, y: y(win[1]), width: width - 32, height: y(win[0]) - y(win[1]), rx: 6, fill: '#d5e9dd'}), svg('path', {d: trace(rows.map((s, i) => [x(i), y(s.elapsed)])), fill: 'none', stroke: '#a9b9af', 'stroke-width': 1.5}));
+  rows.forEach((s, i) => { const dot = svg('circle', {cx: x(i), cy: y(s.elapsed), r: i === rows.length - 1 ? 8 : 6, fill: timing(recipe, s.elapsed).off ? COPPER : GREEN}); dot.style.cursor = 'pointer'; dot.onclick = () => openShot(s.id); node.append(dot); });
+  for (const v of win) { const label = svg('text', {x: 22, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 12, fill: '#56635b'}); label.textContent = plain(v); node.append(label); }
+  const note = svg('text', {x: 28, y: 126, 'font-size': 13, 'font-weight': 600, fill: GREEN}); note.textContent = 'Green band: your ' + plain(win[0]) + '–' + plain(win[1]) + ' s window'; node.append(note);
+  box.replaceChildren(el('div', {class: 'key'}, el('h2', {}, 'Dialing in'), el('span', {}, recipe.name + ', last ' + rows.length)), node);
+}
+const replayRing = new Ring($('replay'), 'Replay this shot');
 async function openShot(id) {
   try { current = {id, ...await read('shots/' + encodeURIComponent(id))}; } catch (error) { message(error.message); return; }
-  show('detail'); const s = current;
-  $('detail-title').textContent = shotName(s);
-  $('detail-caption').textContent = [longDay(s.start_utc || s.saved_at) + ', ' + new Date(s.start_utc || s.saved_at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}), bagAge(s.bag), s.source === 'phone' ? 'from your phone' : '', s.tank_removed ? 'the tank was removed' : '', s.no_water_flow ? 'no water flow reported' : ''].filter(Boolean).join(' · ');
+  replay = null; show('detail'); const s = current, at = s.start_utc || s.saved_at;
+  $('title').textContent = 'Shot details'; $('detail-name').textContent = shotName(s);
+  $('detail-caption').textContent = [dayName(at) + ', ' + clock(at), s.bag?.name === s.recipe?.name && s.bag?.age_days != null ? many(s.bag.age_days, 'day') + (s.bag.age_basis === 'opened' ? ' since opening' : ' since roast') : bagAge(s.bag), s.source === 'phone' ? 'from your phone' : '', s.tank_removed ? 'the tank was removed' : '', s.no_water_flow ? 'no water flow reported' : ''].filter(Boolean).join(' · ');
   const form = $('review-form').elements, known = recipeOf(s);
   form.recipe_id.replaceChildren(new Option(s.recipe && !known ? s.recipe.name + ' (as saved)' : 'No recipe', ''), ...catalog.recipes.map(r => new Option(r.name, r.id)));
   form.recipe_id.value = known?.id || ''; form.notes.value = s.notes || ''; form.rating.value = s.rating || 0;
@@ -360,29 +472,49 @@ async function openShot(id) {
 }
 function drawShot() {
   const s = current; if (!s || view !== 'detail') return;
+  const recipe = judge(s);
+  const stop = s.stop_elapsed ?? s.samples.at(-1)[0], target = s.recipe?.yield_g || s.yield_target, win = windowOf(recipe), favourite = favouriteOf(s.recipe, s.id), seconds = Math.max(30, (win?.[1] || 0) + 4);
   $('favourite').textContent = s.favourite ? '★ Favourite' : '☆ Favourite'; $('favourite').setAttribute('aria-pressed', !!s.favourite);
-  chart('detail-graph', [weightLine(s.samples)], {target: s.recipe?.yield_g || s.yield_target});
-  const stop = s.stop_elapsed ?? Infinity;
-  chart('detail-flow', [{rows: flow(s.samples).filter(r => r[0] <= stop), color: '#206951'}], flowOptions);
-  const dose = s.grind?.settled_dose_g ?? s.recipe?.dose_g ?? s.dose_target, cup = s.settled_yield;
-  stats($('detail-stats'), [['Time', num(s.stop_elapsed, ' s')], ['In the cup', num(cup, ' g')], [s.grind?.settled_dose_g ? 'Dose, weighed' : 'Dose, target', num(dose, ' g')], ['Ratio', dose > 0 && cup > 0 ? '1 : ' + (cup / dose).toFixed(1) : '—'], ['Grind setting', String(s.grind_setting ?? s.recipe?.grind ?? '—')], ['Temperature setting', Number.isFinite(s.target) ? plain(s.target) + ' °C' : '—']]);
+  tastePills($('detail-taste'), ['Sour', 'Balanced', 'Bitter', 'Liked', 'Sharp', 'Harsh/dry'], s.taste, taste => saveReview({taste}));
+  if (!replay) numbers($('detail-nums'), num(s.settled_yield ?? s.samples.at(-1)[1]), target ? 'of ' + plain(target) + ' g' : 'in the cup', num(stop), aim(recipe));
+  $('detail-key').textContent = favourite ? 'Dashed: your favourite' : '';
+  const upto = replay ? s.samples.filter(r => r[0] <= replay.t) : s.samples;
+  chart('detail-graph', [favourite && dashed(favourite.curve), weightLine(upto, COPPER, {dot: !!replay})].filter(Boolean), {target, floor: 40, step: 20, seconds: Math.max(seconds, s.samples.at(-1)[0]), win});
+  chart('detail-flow', [flowLine((s.flow ||= flow(s.samples).filter(r => r[0] <= stop)).filter(r => !replay || r[0] <= replay.t))], {...flowOptions, seconds: Math.max(seconds, s.samples.at(-1)[0]), times: false});
+  const t = timing(recipe, stop); $('detail-hint').hidden = !t?.off;
+  if (t?.off) $('detail-hint').replaceChildren(el('strong', {}, t.off + '. ' + t.tip), favourite ? 'Your favourite with this recipe ran ' + num(favourite.elapsed, ' s') + '.' : 'Only a suggestion. Your taste decides.');
+  const dose = s.grind?.settled_dose_g ?? s.recipe?.dose_g ?? s.dose_target, cup = s.settled_yield, drip = s.samples.find(r => r[1] >= .5)?.[0], boiler = s.samples[0][2] || s.boiler_start;
+  stats($('detail-stats'), [[s.grind?.settled_dose_g ? 'Dose, weighed' : 'Dose, target', num(dose, ' g')], ['Ratio', dose > 0 && cup > 0 ? '1 : ' + (cup / dose).toFixed(2) : '—'], ['Grind', String(s.grind_setting ?? s.recipe?.grind ?? '—')], ['First drip', num(drip, ' s')], ['Boiler', num(boiler || NaN, ' °C')], ['Set to', Number.isFinite(s.target) ? plain(s.target) + ' °C' : '—']]);
 }
+// Replays the pour from the saved readings, at the speed it happened.
+function drawReplay(now) {
+  const s = current; if (!s) return;
+  const recipe = judge(s), stop = s.stop_elapsed ?? s.samples.at(-1)[0], target = s.recipe?.yield_g || s.yield_target || s.settled_yield || 1, scale = timeScale(recipe), win = winPart(recipe), end = s.samples.at(-1)[0];
+  if (!replay) { replayRing.draw({scene: 'brew', outer: (s.settled_yield ?? s.samples.at(-1)[1]) / target, inner: stop / scale, win, play: true}, now); return; }
+  const t = replay.t = (now - replay.start) / 1000;
+  if (t >= end) { replay = null; drawShot(); return; }
+  const i = Math.max(1, s.samples.findIndex(r => r[0] >= t)), a = s.samples[i - 1], b = s.samples[i], w = Math.max(0, a[1] + (b[1] - a[1]) * clamp((t - a[0]) / (b[0] - a[0] || 1)));
+  replayRing.draw({scene: 'brew', outer: w / target, inner: Math.min(t, stop) / scale, win, running: w >= .15 && t < stop + 1}, now);
+  numbers($('detail-nums'), w.toFixed(1), 'of ' + plain(target) + ' g', Math.min(t, stop).toFixed(1), aim(recipe));
+  if (now - (replay.drawn || 0) > 100) { replay.drawn = now; drawShot(); }
+}
+$('replay').onclick = () => { replay = replay ? null : {start: performance.now(), t: 0}; drawShot(); };
 async function saveReview(extra = {}) {
   const form = $('review-form').elements, id = current.id;
   const body = {id, notes: form.notes.value, rating: Number(form.rating.value), favourite: !!current.favourite, recipe_id: form.recipe_id.value || null, ...extra};
-  if (await act('review', body, 'Saved')) { await load(); await openShot(id); message('Saved', true); }
+  if (await act('review', body, 'Saved')) { const y = scrollY; await load(); await openShot(id); scrollTo(0, y); message('Saved', true); }
 }
-async function compare() {
-  for (const id of ['first-shot', 'second-shot']) $(id).replaceChildren(...shots.map(s => new Option((s.favourite ? '★ ' : '') + shotName(s) + ' · ' + when(s.saved_at), s.id)));
-  const first = view === 'home' ? homeIndex : 0;
-  $('first-shot').value = shots[first].id; $('second-shot').value = shots[(first + 1) % shots.length].id;
+async function compare(id) {
+  const from = Math.max(0, shots.findIndex(s => s.id === id)), other = favouriteOf(shots[from].recipe, shots[from].id) || shots[(from + 1) % shots.length];
+  for (const pick of ['first-shot', 'second-shot']) $(pick).replaceChildren(...shots.map(s => new Option((s.favourite ? '★ ' : '') + shotName(s) + ' · ' + when(s.saved_at), s.id)));
+  $('first-shot').value = shots[from].id; $('second-shot').value = other.id;
   show('comparison'); drawCompare();
 }
 async function drawCompare() {
   try {
     const [a, b] = await Promise.all(['first-shot', 'second-shot'].map(id => read('shots/' + encodeURIComponent($(id).value))));
-    chart('compare-graph', [weightLine(a.samples), weightLine(b.samples, GREY)]);
-    stats($('compare-stats'), [['Copper', num(a.settled_yield, ' g') + ' in ' + num(a.stop_elapsed, ' s')], ['Grey', num(b.settled_yield, ' g') + ' in ' + num(b.stop_elapsed, ' s')]]);
+    chart('compare-graph', [weightLine(a.samples), weightLine(b.samples, GREEN, {fill: false})], {floor: 40, step: 20, seconds: 30});
+    stats($('compare-stats'), [['Copper', num(a.settled_yield, ' g') + ' in ' + num(a.stop_elapsed, ' s'), COPPER], ['Green', num(b.settled_yield, ' g') + ' in ' + num(b.stop_elapsed, ' s'), GREEN]]);
   } catch (error) { message(error.message); }
 }
 
@@ -477,28 +609,35 @@ function backflushDue() {
 }
 function renderCare() {
   const back = latest('backflush'), scale = latest('descale'), water = latest('water'), due = backflushDue(), p = care.profile, t = care.totals;
-  $('backflush-text').textContent = back ? 'Last done ' + ago(back.utc) + ' · ' + many(care.shots_since_backflush, 'shot') + ' since' : 'No backflush logged yet. Run the machine\'s own Backflush program, then mark it here.';
-  $('backflush-bar').hidden = !back; $('backflush-bar').classList.toggle('due', due.part >= 1); $('backflush-bar').firstElementChild.style.width = due.part * 100 + '%'; $('backflush-due').textContent = due.due;
+  $('backflush-text').textContent = back ? 'Last done ' + ago(back.utc) + '. ' + due.due + '.' : 'None logged yet. Run the machine\'s own Backflush program, then mark it here.';
   $('descale-text').textContent = scale ? 'Last done ' + ago(scale.utc) + ' · ' + liters(care.water_since_descale) + ' of water logged since' : 'No descale logged yet. Follow Meraki\'s own instructions on the machine, then mark it here.';
   $('water-text').textContent = [WATER[p.water], p.product, p.hardness_ppm != null ? p.hardness_ppm + ' ppm' : p.hardness_dh != null ? p.hardness_dh + ' °dH' : ''].filter(Boolean).join(' · ') + (water ? '. Last batch ' + longDay(water.utc) + ', ' + liters(water.amount_l) : '. No water logged yet');
-  stats($('care-totals'), [['Shots', String(t.shots)], ['Coffee ground', t.ground_g >= 1000 ? (t.ground_g / 1000).toFixed(2) + ' kg' : num(t.ground_g, ' g')], ['Backflushes', String(t.backflushes)], ['Descales', String(t.descales)], ['Water logged', liters(t.water_l)]]);
+  $('care-totals').replaceChildren(...[[String(t.shots), 'shots'], [t.ground_g >= 1000 ? (t.ground_g / 1000).toFixed(2) + ' kg' : num(t.ground_g, ' g'), 'ground'], [String(t.backflushes), 'backflushes'], [String(t.descales), 'descales'], [liters(t.water_l), 'water']].map(([value, name]) => el('div', {}, el('strong', {}, value), name)));
+  const used = care.shots_since_backflush ?? 0, limit = care.reminder.shots, ring = svg('svg', {viewBox: '0 0 110 110', role: 'img', 'aria-label': used + ' of ' + limit + ' shots since the last backflush'});
+  ring.append(svg('circle', {cx: 55, cy: 55, r: 44, fill: 'none', stroke: '#e3ebe5', 'stroke-width': 10}));
+  if (back && due.part > 0) ring.append(svg('circle', {cx: 55, cy: 55, r: 44, fill: 'none', stroke: due.part >= 1 ? COPPER : GREEN, 'stroke-width': 10, 'stroke-linecap': 'round', 'stroke-dasharray': clamp(due.part) * 276.5 + ' 600', transform: 'rotate(-90 55 55)'}));
+  [[back ? String(used) : '—', 58, 28, 700, '#16201b'], ['of ' + limit, 74, 12, 400, '#56635b']].forEach(([value, y, size, weight, fill]) => { const label = svg('text', {x: 55, y, 'text-anchor': 'middle', 'font-size': size, 'font-weight': weight, fill}); label.textContent = value; ring.append(label); });
+  $('backflush-ring').replaceChildren(ring);
   $('care-previous').textContent = t.previous.map(m => 'Previous machine: ' + many(m.shots, 'shot') + ' until ' + longDay(m.until)).join('. ');
 }
-const HEAT = [['Brew boiler', 'boiler', '#206951'], ['Group head', 'group', COPPER], ['Steam boiler', 'steam', GREY]];
+const HEAT = [['Brew', 'boiler', COPPER], ['Group', 'group', GREEN], ['Steam', 'steam', SLATE]];
+function heatChart(id) {
+  const points = care?.heat.points || [];
+  chart(id, HEAT.map(([, , color], i) => ({color, thin: i === 2, dash: [[], [], [7, 7]][i], dot: !i, rows: points.map(p => Object.assign([p[0], p[i + 1]], {gap: p[4]}))})), {unit: '°', low: 20, floor: 120, step: 20, seconds: 60, times: false, empty: 'Turn on Stay connected before you switch the machine on'});
+}
 let heatZero = null, heatLast = 0;
 function renderCareLive() {
   if (!care) return;
   const fresh = state.recording && state.age != null && state.age < 4, points = care.heat.points, last = points.at(-1);
   stats($('heat-now'), HEAT.map(([name, key, color], i) => [name, fresh ? num(state.live[key], ' °C') : last ? num(last[i + 1], ' °C') : '—', color]));
-  const lines = HEAT.map(([, , color], i) => ({color, dash: [[], [], [7, 9]][i], rows: points.map(p => Object.assign([p[0], p[i + 1]], {gap: p[4]}))}));
-  chart('heat-graph', lines, {unit: '°', low: 20, floor: 100, seconds: 60, times: false, empty: 'Turn on Stay connected before you switch the machine on'});
+  heatChart('heat-graph');
   const warming = fresh && last && !care.heat.utc && !care.heat.ready && !care.heat.asleep;
   // Readings are stored every two seconds. The count runs on in between.
   if (!warming) heatZero = null;
   else if (heatZero === null || Date.now() / 1000 - last[0] < heatZero || last[0] < heatLast) heatZero = Date.now() / 1000 - last[0];
   heatLast = last ? last[0] : 0;
   $('heat-count').textContent = last ? Math.round(warming ? Date.now() / 1000 - heatZero : last[0]) + ' s' : '';
-  $('heat-tag').textContent = !last ? '' : care.heat.utc ? 'Ready · ' + when(care.heat.utc) : warming ? 'Warming up' : 'Ready was not seen';
+  $('heat-tag').textContent = !last ? '' : care.heat.utc ? 'Ready at ' + (daysAgo(care.heat.utc) ? when(care.heat.utc) : clock(care.heat.utc)) : warming ? 'Warming up' : 'Ready was not seen';
 }
 function describe(e) {
   const time = Math.round(e.duration_s) + ' s', ml = Number.isFinite(e.ml) ? ' · ' + Math.round(e.ml) + ' ml' : '';
@@ -642,7 +781,7 @@ $('import-file').onchange = async event => {
     result.textContent = 'Sorting it out…';
     const r = await send('import', undefined, 300000), got = [many(r.shots, 'new shot'), many(r.recipes, 'new recipe'), many(r.notes, 'shot') + ' with notes or a favourite', r.care ? 'your Care history' : ''].filter(Boolean);
     result.textContent = 'Done. Brought in ' + got.join(', ') + '.' + (r.known ? ' ' + many(r.known, 'shot') + ' were already here.' : '') + (r.skipped ? ' ' + many(r.skipped, 'shot') + ' could not be read and were skipped.' : '') + (r.problems.length ? ' Left out because it could not be read: ' + r.problems.join(', ') + '.' : '');
-    stamp = ''; homeIndex = 0; await load(); care = await read('care'); renderCare();
+    stamp = ''; await load(); care = await read('care'); renderCare();
   } catch (error) { result.textContent = 'Nothing finished importing: ' + error.message; }
   finally { busy = false; render(); }
 };
@@ -651,18 +790,16 @@ $('import-file').onchange = async event => {
 $('start').onclick = async () => { if (await act('start')) refreshNow(); };
 $('disconnect').onclick = async () => { if (await act('disconnect')) refreshNow(); };
 $('stay').onchange = async event => { const on = event.target.checked; if (await act('stay', {on}, on ? 'Staying connected. Turn this off before you use Companion on your phone.' : 'Your phone can connect again.')) state.stay = on; refreshNow(); };
-$('newer').onclick = () => { homeIndex--; render(); }; $('older').onclick = () => { homeIndex++; render(); };
-$('home-open').onclick = () => openShot(shots[homeIndex].id);
-$('home-compare').onclick = compare; $('compare').onclick = compare; $('first-shot').onchange = drawCompare; $('second-shot').onchange = drawCompare;
-$('only-favourites').onchange = renderShots; $('more-shots').onclick = () => { shotLimit += 60; renderShots(); };
+$('compare').onclick = () => compare(); $('detail-compare').onclick = () => compare(current.id); $('first-shot').onchange = drawCompare; $('second-shot').onchange = drawCompare;
+$('shot-filter').children[0].onclick = () => { onlyFavourites = false; renderShots(); }; $('shot-filter').children[1].onclick = () => { onlyFavourites = true; renderShots(); };
+$('more-shots').onclick = () => { shotLimit += 60; renderShots(); };
 $('favourite').onclick = () => saveReview({favourite: !current.favourite});
 $('review-form').onsubmit = event => { event.preventDefault(); saveReview(); };
-$('shot-delete').onclick = () => ask('Delete this shot?', 'This cannot be undone. Your totals stay as they are.', 'Delete', async () => { if (await act('shot-delete', {id: current.id})) { homeIndex = 0; await load(); show('shots'); message('Shot deleted', true); } });
+$('shot-delete').onclick = () => ask('Delete this shot?', 'This cannot be undone. Your totals stay as they are.', 'Delete', async () => { if (await act('shot-delete', {id: current.id})) { await load(); show('shots'); message('Shot deleted', true); } });
 $('show-token').onclick = () => { const box = $('integration-token'), hide = box.type === 'text'; box.type = hide ? 'password' : 'text'; $('show-token').textContent = hide ? 'Show token' : 'Hide token'; };
 
 async function load() {
   [shots, catalog] = await Promise.all([read('shots'), read('recipes')]);
-  homeIndex = Math.min(homeIndex, Math.max(0, shots.length - 1));
   renderRecipes(); renderShots(); render();
 }
 let timer, careAt = 0;
@@ -673,15 +810,16 @@ async function refresh() {
     const mark = state.count + '|' + state.last_saved;
     if (mark !== stamp) { stamp = mark; await load(); care = await read('care'); renderCare(); }
     if (before.tasks?.job?.running && !state.tasks?.job?.running) await load();
-    if (before.last_saved !== undefined && state.last_saved && before.last_saved !== state.last_saved) homeIndex = 0;
-    if (view === 'care' && state.recording && Date.now() - careAt > (heatZero === null ? 5000 : 2000) && !$('dialog').open) { careAt = Date.now(); care = await read('care'); renderCare(); }
+    if ((view === 'care' || (view === 'live' && state.warming != null)) && state.recording && Date.now() - careAt > (heatZero === null ? 5000 : 2000) && !$('dialog').open) { careAt = Date.now(); care = await read('care'); renderCare(); }
   } catch { online = false; }
   render(); timer = setTimeout(refresh, document.hidden ? 5000 : state.recording || state.tasks?.job?.running ? 500 : 1500);
 }
 const refreshNow = () => refresh();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-new ResizeObserver(() => { render(); drawShot(); }).observe(document.querySelector('main'));
-show('home');
+new ResizeObserver(() => { render(); drawShot(); if (view === 'shots') drawDialing(); if (view === 'comparison') drawCompare(); }).observe(document.querySelector('main'));
+show('live');
+requestAnimationFrame(frame);
+document.fonts?.ready.then(() => { render(); drawShot(); });
 read('connection').then(data => {
   connection = data; $('integration-url').value = data.api_url; $('integration-token').value = data.api_token;
-}).catch(() => {}).finally(async () => { await refresh(); if (connection?.can_pair && state.paired === false && view === 'home') show('settings'); });
+}).catch(() => {}).finally(async () => { await refresh(); if (connection?.can_pair && state.paired === false && view === 'live') show('settings'); });

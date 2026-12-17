@@ -1,5 +1,5 @@
 name: Meraki Companion
-version: "0.5.0"
+version: "0.6.0"
 slug: meraki_companion
 description: Live view, shot journal, recipes, care and Companion setup for a Meraki espresso machine.
 url: https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant

@@ -10,10 +10,11 @@ connected with the machine's manufacturer.
 
 ## What you get
 
-- **Live view.** Watch the dose fill while grinding and the cup fill while
-  brewing, with a ring that closes on your target. Cup weight and flow beside it.
-- **Shots.** Every shot is saved with its curve, weighed dose, recipe and beans.
-  Add notes, a rating or a favourite, compare two shots, or share a picture.
+- **Record.** Two rings around the cup: copper is weight toward your yield, green is time, and
+  the pale part is your recipe's time window. Warm-up, grinding and brewing all follow the
+  machine live.
+- **Shots.** Every shot is saved with its curve, weighed dose, recipe and beans. See how it did
+  against your window, watch the pour again, note the taste, or compare it with your favourite.
 - **Recipes.** Your bag photo next to the recipe and bean details. One button puts the
   temperature, yield, dose and pre-infusion on the machine.
 - **Machine software.** Pair with one button, set up Companion on a stock machine, update

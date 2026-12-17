@@ -28,6 +28,8 @@ READY = "Ready to record"
 BUSY = "Machine busy (is the phone app connected?) or pairing rejected"
 UNAVAILABLE = "Connection busy or unavailable"
 ACTIVE = {"grinding", "taring", "brewing", "settling", "steaming", "hot_water", "cleaning", "busy"}
+# Companion's own labels, so that a backup reads the same on the phone.
+TASTES = ("Sour", "Balanced", "Bitter", "Liked", "Sharp", "Harsh/dry", "Harsh")
 START_LIMIT = 600
 # Readings kept in memory so that a shot's file also holds the grind before it.
 LEAD_IN = 360
@@ -383,6 +385,8 @@ class Recorder:
                 boiler=s.r[41] / 10,
                 group=s.r[42] / 10,
                 steam=s.r[47] / 10,
+                water=s.r[52] / 100,
+                heating=[min(100, s.r[62]), min(100, s.r[63])],
                 brewing=s.active,
                 target=s.r[11] / 10 + 5,
                 dose_target=s.r[4] / 10,
@@ -430,9 +434,17 @@ class Recorder:
                 last_shot=last,
                 count=len(self.journal.shots),
                 recipe=self.library.recipe(),
+                warming=self.warming(),
                 version=__version__,
                 instance_id=self.instance_id,
             )
+
+    def warming(self):
+        """Seconds since power-on, only while a warm-up is being watched."""
+        heat = self.care.heat
+        if not self.live or not heat.points or heat.utc or heat.ready or heat.asleep:
+            return None
+        return heat.points[-1][0]
 
     def review(self, key):
         return self.reviews.get(key, {})
@@ -447,6 +459,7 @@ class Recorder:
                     bag=shot.get("bag"),
                     recipe=self.review(key).get("recipe") or shot.get("recipe"),
                     favourite=self.review(key).get("favourite", False),
+                    taste=self.review(key).get("taste", shot.get("taste")),
                     elapsed=shot.get("stop_elapsed") or shot["samples"][-1][0],
                     weight=first_number(shot.get("settled_yield"), shot["samples"][-1][1]),
                     curve=[row[:2] for row in shot["samples"][:: max(1, len(shot["samples"]) // 40)]],
@@ -495,6 +508,11 @@ class Recorder:
             if type(rating) is not int or not 0 <= rating <= 5:
                 raise ValueError("Check the rating")
             entry = dict(notes=notes, rating=rating, favourite=data.get("favourite") is True)
+            taste = data.get("taste", self.review(key).get("taste"))
+            if taste is not None:
+                if taste and taste not in TASTES:
+                    raise ValueError("Check the taste")
+                entry["taste"] = taste
             # Without a new choice, the shot keeps the recipe it was made with.
             recipe = snapshot(recipe) or self.review(key).get("recipe")
             if recipe:

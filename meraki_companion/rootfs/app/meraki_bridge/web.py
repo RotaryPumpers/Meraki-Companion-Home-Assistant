@@ -18,7 +18,13 @@ LOGGER = logging.getLogger(__name__)
 JSON_LIMIT = 64_000
 PART_LIMIT = 4 * 1024 * 1024
 IMPORT_LIMIT = 160 * 1024 * 1024
-PAGES = {"": "text/html", "app.css": "text/css", "app.js": "text/javascript", "jsQR.js": "text/javascript"}
+PAGES = {
+    "": "text/html",
+    "app.css": "text/css",
+    "app.js": "text/javascript",
+    "jsQR.js": "text/javascript",
+    "SpaceGrotesk.woff": "font/woff",
+}
 API_ACTIONS = {"start", "disconnect"}
 EDITS = {
     "recipe-select": "recipe_select",
@@ -132,7 +138,8 @@ def web_server(
             elif mode == "api":
                 self.missing()
             elif path in PAGES:
-                self.respond(200, pages[path], PAGES[path] + "; charset=utf-8")
+                text = PAGES[path].startswith("text/")
+                self.respond(200, pages[path], PAGES[path] + ("; charset=utf-8" if text else ""))
             elif path == "recipes":
                 self.json(200, recorder.catalog())
             elif path == "shots":

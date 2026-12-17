@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- New look, matching the Companion phone redesign: Record, Shots, Recipes and Care.
+- Two rings while brewing. Copper is weight toward your yield, green is time. The pale part of
+  the green ring is your recipe's time window.
+- After a shot: whether it hit the target, a suggestion for the grind, and one-tap taste.
+- Tap a saved shot's ring to watch the pour again at its real speed.
+- Dialing in: the last shots of a recipe against its time window.
+- Your favourite shot of a recipe is drawn as a dashed line to compare with.
+
 ## 0.5.0
 
 - Pair with this machine: one button, no code to scan. Your phone stays paired.

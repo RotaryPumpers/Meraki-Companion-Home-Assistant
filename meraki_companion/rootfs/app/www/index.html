@@ -3,32 +3,28 @@
 <title>Meraki Companion</title>
 <link rel="stylesheet" href="./app.css"></head>
 <body><main>
-<nav aria-label="Main navigation"><button data-view="home">Home</button><button data-view="live">Live view</button><button data-view="recipes">Recipes</button><button data-view="shots">Shots</button><button data-view="care">Care</button><button data-view="settings">Settings</button></nav>
-<header><h1 id="title">Meraki Companion</h1><span id="status" class="pill" role="status">Connecting</span></header>
+<header><h1 id="title">Record</h1><nav aria-label="Main"><button data-view="live"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,4 A8,8 0,1 0,12,20 A8,8 0,1 0,12,4"/></svg>Record</button><button data-view="shots"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4,5h12v9a5,5 0,0 1,-5,5H9a5,5 0,0 1,-5,-5z M16,7h3a3,3 0,0 1,0,6h-3"/></svg>Shots</button><button data-view="recipes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,5C8,2 3,3 2,4v15c3,-2 7,-2 10,0c3,-2 7,-2 10,0V4c-3,-2 -7,-2 -10,1v14"/></svg>Recipes</button><button data-view="care"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15,4a6,6 0,0 0,-7,8l-5,5a2,2 0,0 0,4,3l5,-6a6,6 0,0 0,8,-7l-4,4l-3,-3z"/></svg>Care</button></nav><span id="status" class="pill" role="status">Connecting</span><button id="gear" class="gear" data-view="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10,2.8h4l0.6,2.4 1.5,0.9 2.4,-0.7 2,3.4 -1.8,1.7v2.2l1.8,1.7 -2,3.4 -2.4,-0.7 -1.5,0.9 -0.6,2.4h-4l-0.6,-2.4 -1.5,-0.9 -2.4,0.7 -2,-3.4 1.8,-1.7v-2.2L3.5,8.8l2,-3.4 2.4,0.7 1.5,-0.9z M15,11.6a3,3 0,1 1,-6 0a3,3 0,1 1,6 0z"/></svg></button></header>
 <p id="message" role="status" hidden></p>
 <p id="alert" class="alert" role="alert" hidden></p>
 <div id="task" class="task" role="status" hidden><div class="bar"><strong id="task-text"></strong><button id="task-close">OK</button></div><div class="progress" id="task-bar"><div></div></div></div>
 <div id="change" class="alert" hidden><strong id="change-title"></strong><p id="change-text"></p><div class="row gap-top"><button id="change-check">Ask the machine</button><button id="change-done">I checked the machine</button></div></div>
 
-<section id="home" class="view">
-<div class="cols wide-left">
-<div class="card"><div class="bar"><h2 id="home-title">Last shot</h2><div class="row"><button id="newer" aria-label="Newer shot">←</button><button id="older" aria-label="Older shot">→</button></div></div><p id="home-caption" class="muted"></p><canvas id="home-graph" class="graph" role="img" aria-label="Cup weight of this shot"></canvas><div id="home-stats" class="stats"></div><div class="row gap-top"><button id="home-open">Shot details</button><button id="home-compare">Compare shots</button></div></div>
-<div class="stack"><button class="primary hero" data-view="live"><span><small id="home-live-note"></small>Open live view →</span></button>
-<button id="home-recipe" class="recipe-tile" data-view="recipes"></button>
-<button class="card tile" data-view="care"><strong>Care</strong><span id="home-care" class="muted"></span></button></div>
-</div></section>
-
-<section id="live" class="view" hidden>
-<div class="cols live">
-<div class="card center"><div id="scene"></div><div id="live-value" class="big"></div><p id="live-sub" class="muted"></p>
-<div class="row center gap-top"><button class="primary" id="start">Start recording</button><button class="danger" id="disconnect" hidden>Disconnect</button></div>
-<label class="switch gap-top"><input type="checkbox" id="stay" role="switch"><span><strong>Stay connected</strong><small class="muted">Records every shot, warm-up and cleaning. Your phone can't connect while this is on.</small></span></label></div>
-<div class="stack"><div id="live-stats" class="stats"></div><div class="cols"><div class="card"><h3>Cup weight</h3><canvas id="live-graph" class="graph small" role="img" aria-label="Live cup weight"></canvas></div><div class="card"><h3>Cup flow</h3><canvas id="flow-graph" class="graph small" role="img" aria-label="Live cup flow"></canvas></div></div><div id="live-recipe" class="card"></div></div>
-</div></section>
+<section id="live" class="view">
+<div class="rec">
+<div class="card ring-card"><div id="ring" class="ring"></div><div id="nums" class="nums"></div><p id="rec-line" class="line"></p><div id="rec-temps" class="stats three"></div>
+<div class="listen"><button class="primary" id="start">Start recording</button><button id="disconnect" hidden>Disconnect</button><label class="switch"><input type="checkbox" id="stay" role="switch"><span>Stay connected</span></label></div><p id="stay-note" class="fine">Stay connected records everything. Your phone can't connect meanwhile.</p></div>
+<div class="stack">
+<div id="saved-note" class="banner" hidden></div>
+<div id="graph-card" class="card tight" hidden><div class="key"><strong id="graph-title"></strong><span id="graph-key"></span></div><canvas id="live-graph" class="graph" role="img" aria-label="Live graph"></canvas><div id="flow-part"><div class="key"><strong>Cup flow, g/s</strong></div><canvas id="flow-graph" class="graph low" role="img" aria-label="Live cup flow"></canvas></div></div>
+<div id="live-stats" class="stats three" hidden></div>
+<div id="after" hidden><strong>How did it taste?</strong><div id="live-taste" class="pills thirds"></div><div class="pair"><button id="live-favourite"></button><button class="primary" id="live-open">Shot details</button></div></div>
+<div id="live-recipe" class="card tight"></div>
+<button id="last-shot" class="soft-row" hidden></button>
+<button id="care-line" class="soft-row" data-view="care"></button>
+</div></div></section>
 
 <section id="recipes" class="view" hidden>
-<div class="bar"><h2>Recipes</h2><button class="primary" id="new-recipe">New recipe</button></div>
-<div id="recipe-main"></div><div id="recipe-list" class="photo-grid"></div></section>
+<div id="recipe-main"></div><div id="recipe-list" class="photo-grid"></div><button id="new-recipe" class="gap-top">New recipe</button></section>
 
 <section id="editor" class="view" hidden><form id="recipe-form" class="card"><h2 id="editor-title">Recipe</h2>
 <div class="cols photo-left gap-top"><div class="stack"><div id="edit-photo" class="photo"></div><button type="button" id="photo-choose">Choose a photo</button><button type="button" id="photo-remove">Remove photo</button><input type="file" id="photo-file" accept="image/*" hidden></div>
@@ -42,24 +38,26 @@
 <label class="wide">Notes<textarea name="notes" maxlength="8000"></textarea></label></div></div>
 <div class="row gap-top"><button class="primary">Save recipe</button><button type="button" data-view="recipes">Cancel</button><button type="button" class="danger" id="recipe-delete">Delete recipe</button></div></form></section>
 
-<section id="shots" class="view" hidden><div class="bar"><h2>Shots</h2><div class="row"><label class="inline"><input type="checkbox" id="only-favourites"> Favourites only</label><button id="compare">Compare shots</button></div></div><div id="shot-list" class="shot-grid"></div><button id="more-shots" class="gap-top" hidden>Show more</button></section>
+<section id="shots" class="view" hidden><div class="pills" id="shot-filter"><button aria-pressed="true">All shots</button><button aria-pressed="false">Favourites</button><button id="compare">Compare</button></div><div id="dialing" class="card tight" hidden></div><div id="shot-list" class="shot-grid"></div><button id="more-shots" class="gap-top" hidden>Show more</button></section>
 
-<section id="detail" class="view" hidden><div class="card"><div class="bar"><h2 id="detail-title">Shot</h2><div class="row"><button id="favourite" aria-pressed="false">☆ Favourite</button><button data-view="shots">All shots</button></div></div><p id="detail-caption" class="muted"></p>
-<div class="cols gap-top"><div><h3>Cup weight</h3><canvas id="detail-graph" class="graph small" role="img" aria-label="Cup weight"></canvas></div><div><h3>Cup flow</h3><canvas id="detail-flow" class="graph small" role="img" aria-label="Cup flow"></canvas></div></div>
-<div id="detail-stats" class="stats"></div>
-<form id="review-form" class="form gap-top"><label>Recipe<select name="recipe_id"></select></label><label>Rating<select name="rating"><option value="0">Not rated</option><option value="1">1 of 5</option><option value="2">2 of 5</option><option value="3">3 of 5</option><option value="4">4 of 5</option><option value="5">5 of 5</option></select></label><label class="wide">Tasting notes<textarea name="notes" maxlength="8000"></textarea></label><div class="row wide"><button class="primary">Save</button><a id="detail-image" class="button" target="_blank" rel="noopener">Share image</a><button type="button" id="shot-delete" class="danger">Delete shot</button></div></form></div></section>
+<section id="detail" class="view" hidden><div class="rec">
+<div class="stack"><div class="card ring-card"><button id="replay" class="ring" aria-label="Replay this shot"></button><div id="detail-nums" class="nums"></div><p id="detail-name" class="line"></p><p id="detail-caption" class="fine center"></p></div>
+<div id="detail-hint" class="hint" hidden></div></div>
+<div class="stack"><div class="card tight"><div class="key"><strong>Cup weight, grams</strong><span id="detail-key"></span></div><canvas id="detail-graph" class="graph" role="img" aria-label="Cup weight"></canvas><div class="key"><strong>Cup flow, g/s</strong></div><canvas id="detail-flow" class="graph low" role="img" aria-label="Cup flow"></canvas></div>
+<div id="detail-stats" class="stats three"></div></div></div>
+<form id="review-form" class="card form gap-top"><div class="wide"><strong>How did it taste?</strong><div id="detail-taste" class="pills"></div></div><label>Recipe<select name="recipe_id"></select></label><label>Rating<select name="rating"><option value="0">Not rated</option><option value="1">1 of 5</option><option value="2">2 of 5</option><option value="3">3 of 5</option><option value="4">4 of 5</option><option value="5">5 of 5</option></select></label><label class="wide">Notes<textarea name="notes" maxlength="8000"></textarea></label><div class="row wide"><button class="primary">Save</button><button type="button" id="favourite" aria-pressed="false"></button><button type="button" id="detail-compare">Compare</button><a id="detail-image" class="button" target="_blank" rel="noopener">Share</a><button type="button" id="shot-delete" class="danger">Delete</button></div></form></section>
 
-<section id="comparison" class="view" hidden><div class="card"><div class="bar"><h2>Compare shots</h2><button data-view="shots">All shots</button></div><div class="form gap-top"><label class="copper">Copper<select id="first-shot"></select></label><label class="grey">Grey<select id="second-shot"></select></label></div><canvas id="compare-graph" class="graph" role="img" aria-label="Two shots compared"></canvas><div id="compare-stats" class="stats"></div></div></section>
+<section id="comparison" class="view" hidden><div class="card"><div class="bar"><h2>Two shots</h2><button data-view="shots">All shots</button></div><div class="form gap-top"><label class="copper">Copper<select id="first-shot"></select></label><label class="green">Green<select id="second-shot"></select></label></div><canvas id="compare-graph" class="graph" role="img" aria-label="Two shots compared"></canvas><div id="compare-stats" class="stats"></div></div></section>
 
-<section id="care" class="view" hidden>
-<div class="card"><div class="bar"><h2>Warm-up</h2><span id="heat-tag" class="pill"></span></div><canvas id="heat-graph" class="graph tall" role="img" aria-label="Boiler temperatures while warming up"></canvas><p id="heat-count" class="count" aria-label="Seconds since power-on"></p><div id="heat-now" class="stats three"></div></div>
-<div class="care-grid">
-<div class="card"><h2>Backflush</h2><p id="backflush-text" class="muted"></p><div class="progress" id="backflush-bar"><div></div></div><p id="backflush-due" class="muted"></p><div class="row gap-top"><button class="primary" data-care="backflush">Mark done</button><button data-history="backflush">History</button><button data-care="reminder">Reminder</button></div></div>
-<div class="card"><h2>Descale</h2><p id="descale-text" class="muted"></p><div class="row gap-top"><button class="primary" data-care="descale">Mark done</button><button data-history="descale">History</button></div></div>
-<div class="card"><h2>Water</h2><p id="water-text" class="muted"></p><div class="row gap-top"><button class="primary" data-care="water">Log water</button><button data-care="profile">My water</button><button data-history="water">History</button></div></div>
-<div class="card"><h2>Machine history</h2><p class="muted">What the machine was seen doing while something was connected.</p><div class="row gap-top"><button data-history="steam">Steam</button><button data-history="hot_water">Hot water</button><button data-history="group_flush">Group flush</button><button data-history="no_water_flow">Flow faults</button></div></div>
-</div>
-<div class="card"><h2>Your totals</h2><div id="care-totals" class="stats"></div><p id="care-previous" class="muted"></p></div></section>
+<section id="care" class="view" hidden><div class="stack">
+<div id="care-totals" class="totals"></div><p id="care-previous" class="fine"></p>
+<div class="card tight"><div class="bar"><h2>Warm-up</h2><span id="heat-tag" class="pill"></span></div><canvas id="heat-graph" class="graph" role="img" aria-label="Boiler temperatures while warming up"></canvas><p id="heat-count" class="count" aria-label="Seconds since power-on"></p><div id="heat-now" class="stats three"></div></div>
+<div class="cols">
+<div class="card tight donut-card"><div id="backflush-ring"></div><div><h2>Backflush</h2><p id="backflush-text" class="muted"></p><div class="pair"><button class="primary" data-care="backflush">Mark done</button><button data-history="backflush">History</button></div><button class="link" data-care="reminder">Change reminder</button></div></div>
+<div class="card tight"><h2>Descale</h2><p id="descale-text" class="muted"></p><div class="pair"><button data-care="descale">Mark done</button><button data-history="descale">History</button></div></div>
+<div class="card tight"><h2>Water</h2><p id="water-text" class="muted"></p><div class="pair"><button data-care="water">Log water</button><button data-history="water">History</button></div><button class="link" data-care="profile">My water</button></div>
+<div class="card tight"><h2>Machine history</h2><div class="quarters"><button data-history="steam">Steam</button><button data-history="hot_water">Hot water</button><button data-history="group_flush">Flushes</button><button data-history="no_water_flow">Faults</button></div><p class="fine">Seen while something was connected.</p></div>
+</div></div></section>
 
 <section id="settings" class="view" hidden>
 <div class="card" id="pair-card" hidden><h2>Espresso machine</h2><p id="pair-state" class="muted"></p>

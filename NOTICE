@@ -7,3 +7,6 @@ font, recording or pairing file is included.
 
 meraki_companion/rootfs/app/www/jsQR.js is jsQR 1.4.0, unmodified, under the Apache
 License 2.0. See jsQR-LICENSE.txt beside it.
+
+meraki_companion/rootfs/app/www/SpaceGrotesk.woff is Space Grotesk, reduced to the characters
+used here, under the SIL Open Font License 1.1. See SpaceGrotesk-OFL.txt beside it.

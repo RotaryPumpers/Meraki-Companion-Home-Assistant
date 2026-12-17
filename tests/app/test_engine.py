@@ -495,3 +495,28 @@ def test_manifest_keys_are_in_the_order_home_assistant_wants():
     root = Path(__file__).parents[2]
     keys = list(json.loads((root / "custom_components/meraki_espresso/manifest.json").read_text()))
     assert keys[:2] == ["domain", "name"] and keys[2:] == sorted(keys[2:])
+
+
+def test_taste_is_kept_and_exported(run):
+    recorder, _ = run(Script().idle().grind().brew().idle())
+    key = recorder.payload()["last_saved"]
+    recorder.save_review({"id": key, "taste": "Balanced"})
+    # Saving a favourite later must not lose the taste.
+    recorder.save_review({"id": key, "favourite": True})
+    assert recorder.history()[0]["taste"] == "Balanced"
+    assert recorder.saved_shot(key)["taste"] == "Balanced"
+    assert recorder.export_backup()["shots"][0]["taste"] == "Balanced"
+    with pytest.raises(ValueError, match="taste"):
+        recorder.save_review({"id": key, "taste": "Chocolate"})
+    recorder.save_review({"id": key, "taste": ""})
+    assert recorder.history()[0]["taste"] == ""
+
+
+def test_warm_up_is_announced_while_it_is_watched(run):
+    cold = Script(uptime=5).warm_up(6)
+    cold.rows = cold.rows[:120]
+    recorder, _ = run(cold)
+    assert 55 < recorder.payload()["warming"] < 70
+    recorder, _ = run(Script().idle(3), folder="warm")
+    assert recorder.payload()["warming"] is None
+    assert recorder.payload()["live"]["heating"] == [100, 100]

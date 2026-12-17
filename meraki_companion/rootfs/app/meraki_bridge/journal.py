@@ -304,6 +304,8 @@ class Journal:
             review = reviews.get(key)
             if review:
                 shot = dict(shot, notes=review.get("notes", ""), favourite=review.get("favourite", False))
+                if review.get("taste") is not None:
+                    shot["taste"] = review["taste"]
                 if review.get("recipe"):
                     shot["recipe"] = snapshot(review["recipe"])
             shots.append(shot)

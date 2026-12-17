@@ -1,57 +1,57 @@
-# The Companion look for all of Home Assistant: sage, white cards and copper.
+# The Companion look for all of Home Assistant: pale sage, white cards and copper edges.
 Meraki Companion:
   modes:
     light:
       # Base
-      primary-color: "#206951"
+      primary-color: "#24674a"
       accent-color: "#b0591a"
-      primary-background-color: "#eef3ef"
-      secondary-background-color: "#e0e9e2"
+      primary-background-color: "#f6f8f6"
+      secondary-background-color: "#e9f2ec"
       card-background-color: "#ffffff"
-      clear-background-color: "#eef3ef"
-      primary-text-color: "#192b24"
-      secondary-text-color: "#4f6258"
+      clear-background-color: "#f6f8f6"
+      primary-text-color: "#16201b"
+      secondary-text-color: "#56635b"
       disabled-text-color: "#8b9a91"
       text-primary-color: "#ffffff"
-      divider-color: "#c7d3cc"
-      outline-color: "#c7d3cc"
-      ha-color-primary-40: "#206951"
+      divider-color: "#e2e8e3"
+      outline-color: "#e2e8e3"
+      ha-color-primary-40: "#24674a"
       # Top bar
-      app-header-background-color: "#eef3ef"
-      app-header-text-color: "#192b24"
-      app-header-selection-bar-color: "#206951"
+      app-header-background-color: "#f6f8f6"
+      app-header-text-color: "#16201b"
+      app-header-selection-bar-color: "#24674a"
       # Sidebar
-      sidebar-background-color: "#e0e9e2"
-      sidebar-menu-button-background-color: "#e0e9e2"
-      sidebar-menu-button-text-color: "#192b24"
-      sidebar-text-color: "#192b24"
-      sidebar-icon-color: "#4f6258"
-      sidebar-selected-text-color: "#206951"
-      sidebar-selected-icon-color: "#206951"
+      sidebar-background-color: "#e9f2ec"
+      sidebar-menu-button-background-color: "#e9f2ec"
+      sidebar-menu-button-text-color: "#16201b"
+      sidebar-text-color: "#16201b"
+      sidebar-icon-color: "#56635b"
+      sidebar-selected-text-color: "#24674a"
+      sidebar-selected-icon-color: "#24674a"
       # Cards
-      ha-card-border-radius: 18px
-      ha-card-border-color: "#c7d3cc"
+      ha-card-border-radius: 22px
+      ha-card-border-color: "#b87333"
       ha-card-border-width: 1px
       ha-card-box-shadow: none
-      ha-dialog-border-radius: 18px
+      ha-dialog-border-radius: 22px
       # States
-      state-icon-color: "#4f6258"
+      state-icon-color: "#56635b"
       state-active-color: "#b0591a"
       state-light-active-color: "#b0591a"
-      state-switch-active-color: "#206951"
-      success-color: "#206951"
+      state-switch-active-color: "#24674a"
+      success-color: "#24674a"
       warning-color: "#b0591a"
       error-color: "#9e3531"
-      info-color: "#206951"
+      info-color: "#24674a"
       # Controls
       input-fill-color: "#ffffff"
       input-idle-line-color: "#b5c4ba"
-      input-ink-color: "#192b24"
-      input-label-ink-color: "#4f6258"
-      switch-checked-color: "#206951"
-      slider-color: "#206951"
+      input-ink-color: "#16201b"
+      input-label-ink-color: "#56635b"
+      switch-checked-color: "#24674a"
+      slider-color: "#24674a"
       # Graphs
-      graph-color-1: "#206951"
+      graph-color-1: "#24674a"
       graph-color-2: "#b0591a"
-      graph-color-3: "#4f6258"
+      graph-color-3: "#56635b"
       graph-color-4: "#8f5520"

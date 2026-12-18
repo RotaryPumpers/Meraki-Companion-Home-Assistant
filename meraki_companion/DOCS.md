@@ -14,7 +14,8 @@ You can also use a screenshot of the code the Mac setup shows for Pair phone.
 Leave the machine idle on its Home screen and press **Put on machine**. Temperature, yield, dose
 and, if the recipe says so, pre-infusion are set one at a time. Each is checked before the next.
 It takes whole °C from 85 to 96, whole grams of yield from 10 to 99, and 1.0 to 30.9 g of dose.
-The grind is set by hand.
+The grind is set by hand. After verification the Record card says **On the machine**.
+A changed machine setting or another applied recipe brings back **Put on machine**.
 
 If it stops halfway, the App says what was set. **Ask the machine** only asks what happened.
 Look at the machine, then press **I checked the machine** before you try again.
@@ -27,9 +28,27 @@ Your shots, recipes and Care stay in the App.
 
 ## Set up your Meraki
 
-For a stock US 110 V machine with display version 1.1.1-70 and controller version 5.1.4. The App
+For a stock US 120 V machine with display version 1.1.1-70 and controller version 5.1.4. The App
 saves a backup of the stock startup, checks that the machine is idle, then installs. If a step
 does not check out before Companion starts, stock startup is put back and nothing is retried.
+The exact Build 145 installer, machine package and service-return utility are bundled and
+SHA-256 pinned. Setup needs no internet. Ten idle samples must agree on controller V5.1.4,
+factory 120 V and 60 Hz; all voltage readings must fall in 85–135 V. The warning is the
+same as the phone and Install remains off until its risk box is ticked.
+
+The verified startup backup is `/data/shots/stock-startup-backup.sh`. Private full removal
+backups are in `/data/shots/machine-recovery/`. These are App data, retained through
+updates and restarts; include the App in Home Assistant backups and keep them private.
+Do not uninstall the App or delete its data if you need the backups.
+
+Removal uses the same pinned service-return tool as Build 145. It saves and verifies a
+private recovery backup, selects stock startup, waits for your first manual restart,
+removes only verified inactive files, waits for your second manual restart, then checks
+stock. No power or serial commands are used. Leave the keep-recovery option on for an
+easy reinstall, or choose complete machine cleanup. Progress is stored privately in
+`/data/shots/removal-progress.json`; reopen Remove Companion to resume after a restart
+or a lost connection. It will not skip either boot check or repeat an install.
+
 Port 8097 must be on in the App's Configuration, which it is unless you changed it.
 
 ## Recording

@@ -1,0 +1,14 @@
+{
+  "service-return-armv7": {
+    "size": 7471264,
+    "sha256": "76392298f62ccc7024f95bd62d62e75938b5afeedc3ac0ab33d498c4c99ff168"
+  },
+  "RP-Machine-beta-0.3.0.zip": {
+    "size": 9195417,
+    "sha256": "9524f8fea3ae17f62300a1cce2cf1f71b9e81f79fef3c6c6edc805df7f2ebfe5"
+  },
+  "installer-armv7": {
+    "size": 7471264,
+    "sha256": "01f225fb176dd595e35438122050a01dde547cc9aa7631c4c9038a9d422cf1c4"
+  }
+}

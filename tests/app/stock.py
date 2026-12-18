@@ -51,11 +51,12 @@ PLAN = dict(
     staging_pending=False,
     state="not installed or recovery unavailable",
     detail="lstat /customer/rotarypumpers-beta-recovery: no such file or directory",
+    install_preflight=dict(ready=True, kind="fresh"),
 )
 WGET = f"""#!{sys.executable}
 import sys, urllib.request
 args = sys.argv[1:]
-data = urllib.request.urlopen(args[-1], timeout=5).read()
+data = urllib.request.build_opener(urllib.request.ProxyHandler({{}})).open(args[-1], timeout=5).read()
 open(args[args.index("-O") + 1], "wb").write(data)
 """
 
@@ -87,6 +88,11 @@ class Stock:
         (root / "bin").mkdir()
         (root / "customer/demo.sh").write_text("#!/bin/sh\nstock\n")
         (root / "proc/77/exe").write_text("display")
+        (root / "proc/77/status").write_text("Tgid:\t77\nPPid:\t1\n")
+        script(
+            root / "bin/readlink",
+            f'#!/bin/sh\ncase "$1" in */proc/77/exe) echo {root}/customer/demo_v9;; *) /usr/bin/readlink "$1";; esac\n',
+        )
         (root / "plan").write_text(json.dumps(PLAN))
         export = dict(auth, protocol="rp-secure-stream-v1", port=9443)
         (root / "export").write_text(json.dumps(export))
@@ -112,6 +118,8 @@ class Stock:
         """The idle check, as a file in the package. Returns what setup expects of it."""
         registers = [0] * 112
         registers[22] = int(busy)
+        registers[80:83] = [0x3556, 0x312E, 0x342E]
+        registers[67], registers[49], registers[61] = 120, 122, 60
         rows = [dict(type="metadata", display_sha256=setup.DISPLAY, pid=77)]
         rows += [dict(type="sample", seq=i, registers=registers) for i in range(10)]
         return "#!/bin/sh\n" + "".join(f"echo '{json.dumps(row)}'\n" for row in rows)
@@ -135,6 +143,12 @@ class Stock:
             threading.Thread(target=self.session, args=(link,), daemon=True).start()
 
     def session(self, link):
+        try:
+            self._session(link)
+        except (ConnectionError, OSError):
+            pass  # A normally closed simulated shell can send a final TCP reset.
+
+    def _session(self, link):
         with link, link.makefile("rb") as stream:
             link.sendall(b"\xff\xfd\x01\xff\xfb\x03\xff\xfa\x18\x01\xff\xf0\r\nBusyBox\r\n/ # ")
             try:
@@ -156,8 +170,9 @@ class Stock:
     def execute(self, text):
         self.commands.append(text)
         root = str(self.root)
-        local = re.sub(r"(?<![\w/])/(customer|proc)/", rf"{root}/\1/", text)
+        local = re.sub(r"(?<![\w/])/(customer|proc|sys)/", rf"{root}/\1/", text)
         local = local.replace("/tmp/rp-phone", root + "/rp-phone")
+        local = local.replace("/tmp/rp-service-return-armv7", root + "/rp-service-return-armv7")
         path = dict(os.environ, PATH=f"{root}/bin:{os.environ['PATH']}")
         # A file, because something left running in the background would keep a pipe open.
         with tempfile.TemporaryFile() as out:
@@ -165,6 +180,7 @@ class Stock:
             out.seek(0)
             shown = out.read()
         shown = shown.replace(f"{root}/rp-phone".encode(), b"/tmp/rp-phone")
+        shown = shown.replace(f"{root}/rp-service-return-armv7".encode(), b"/tmp/rp-service-return-armv7")
         return shown.replace(root.encode(), b"").replace(b"\n", b"\r\n")
 
     def close(self):

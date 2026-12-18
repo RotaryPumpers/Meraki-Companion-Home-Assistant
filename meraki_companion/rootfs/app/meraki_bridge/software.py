@@ -38,7 +38,7 @@ MAX_PACKAGE, MAX_MEMBER = 110 * 1024 * 1024, 12 * 1024 * 1024
 # First setup is tied to the exact installer it was tested with.
 INSTALLERS = {
     "beta-0.3.0": dict(
-        sha="fa35e177a75f6e1d0889370be0b14dbf26388bea10c4a3c5e5af98f4b1c5d838",
+        sha="01f225fb176dd595e35438122050a01dde547cc9aa7631c4c9038a9d422cf1c4",
         size=7471264,
         package="9524f8fea3ae17f62300a1cce2cf1f71b9e81f79fef3c6c6edc805df7f2ebfe5",
     )
@@ -151,6 +151,32 @@ class Shelf:
         self.package, self.installer = directory / "package.zip", directory / "installer"
         self.version, self.can_install = None, False
         self.look()
+
+    def bundled(self):
+        """Load only the three pinned Build 145 assets, without an internet request."""
+        root = Path(__file__).parents[1] / "phone-setup"
+        expected = {
+            "RP-Machine-beta-0.3.0.zip": "9524f8fea3ae17f62300a1cce2cf1f71b9e81f79fef3c6c6edc805df7f2ebfe5",
+            "installer-armv7": "01f225fb176dd595e35438122050a01dde547cc9aa7631c4c9038a9d422cf1c4",
+            "service-return-armv7": "76392298f62ccc7024f95bd62d62e75938b5afeedc3ac0ab33d498c4c99ff168",
+        }
+        for name, sha in expected.items():
+            if digest(root / name) != sha:
+                raise ValueError("Bundled Build 145 files failed verification")
+        verify(root / "RP-Machine-beta-0.3.0.zip", self.key)
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # A selected newer signed package stays selected for updates. Setup uses
+        # the pinned package directly, so an update cannot silently change it.
+        self.setup_package, self.setup_installer = (
+            root / "RP-Machine-beta-0.3.0.zip",
+            root / "installer-armv7",
+        )
+        self.service_return = root / "service-return-armv7"
+        if not self.version:
+            shutil.copyfile(self.setup_package, self.package)
+            shutil.copyfile(self.setup_installer, self.installer)
+        self.look()
+        return self
 
     def look(self):
         self.version, self.can_install = None, False

@@ -38,7 +38,7 @@ Pictures show made-up data.
 
 - Home Assistant OS on a 64-bit ARM or Intel/AMD system.
 - A Meraki with [Meraki Companion](https://github.com/RotaryPumpers/Meraki-Companion) on it
-  (display version 1.1.1-69 or 1.1.1-70), or a stock US 110 V machine with display 1.1.1-70
+  (display version 1.1.1-69 or 1.1.1-70), or a stock US 120 V machine with display 1.1.1-70
   and controller version 5.1.4, which you can set up from here.
 - Home Assistant and the machine on the same home network.
 
@@ -108,3 +108,14 @@ token, serial number, IP or MAC address.
 to the App. Tests use a pretend machine (`tests/app/machine.py`) and never a real one.
 
 Licensed under MPL-2.0. See [NOTICE](NOTICE) for where the code comes from.
+
+## Private 0.6.3 setup parity
+
+Setup, update confirmation and resumable removal follow the approved phone Beta 6.0
+Build 145 source. Only its three pinned files are bundled; no Build 146 content is used.
+See [App instructions](meraki_companion/DOCS.md) and the bundled SHA256.json manifest.
+The 85–135 V compatibility window is the approved Build 145 source's check, not a
+mains calibration. Setup does not change controller firmware.
+
+Run synthetic parity cases with `pytest -q -s tests/app/test_build145.py`.
+All simulator machines and readings are invented. Do not run tests against a real machine.

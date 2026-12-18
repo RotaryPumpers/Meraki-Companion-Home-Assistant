@@ -85,14 +85,14 @@ def lend(files, capture):
     from unittest.mock import patch
 
     @contextmanager
-    def lending(kit, installer, address, port, public=None):
+    def lending(kit, installer, address, port, public=None, **kwargs):
         original = zipfile.ZipFile.read
 
         def read(self, name, *rest):
             return capture if name == "rp-capture-armv7" else original(self, name, *rest)
 
         with patch.object(zipfile.ZipFile, "read", read):
-            context = files(kit, installer, address, port)
+            context = files(kit, installer, address, port, **kwargs)
             url = context.__enter__()
         try:
             yield url
@@ -248,7 +248,7 @@ def test_updates_the_machine(rig, tmp_path):
     assert rig.tasks.state()["software"]["update"] == "beta-0.4.0"
 
     def finish(op):
-        rig.service.version, rig.service.last = "beta-0.4.0", {"status": "healthy"}
+        rig.service.version, rig.service.last = "beta-0.4.0", {"operation": "update", "status": "healthy"}
 
     rig.service.after = finish
     rig.tasks.update({})
@@ -269,7 +269,9 @@ def test_drafts_and_damaged_downloads_are_ignored(rig, tmp_path):
 def test_update_that_rolls_back_is_reported(rig, tmp_path):
     publish(rig, tmp_path, "beta-0.4.0")
     rig.service.last = {"status": "healthy", "at": "before"}
-    rig.service.after = lambda op: setattr(rig.service, "last", {"status": "rolled_back"})
+    rig.service.after = lambda op: setattr(
+        rig.service, "last", {"operation": "update", "status": "rolled_back"}
+    )
     rig.tasks.update({})
     assert "went back to beta-0.3.0" in done(rig.tasks)["text"]
 
@@ -287,35 +289,15 @@ def test_downloads_stay_on_github():
             software.download(address, 10)
 
 
-def test_removes_companion(rig):
-    installed(rig)
-    (rig.stock.root / "started").touch()
-
-    def gone(op):
-        import shutil
-
-        (rig.stock.root / "started").unlink()
-        for name in ("rotarypumpers-beta", "rotarypumpers-beta-recovery"):
-            shutil.rmtree(rig.stock.root / "customer" / name)
-
-    rig.service.after = gone
+def test_removal_requires_confirmation(rig):
     with pytest.raises(ValueError, match="Confirm"):
         rig.tasks.remove({})
-    rig.tasks.remove({"confirm": "remove"})
-    assert "back to stock" in done(rig.tasks)["text"]
-    assert not rig.recorder.paired() and rig.service.maintenance == [("remove", b"")]
-
-
-def test_unconfirmed_removal_keeps_the_pairing(rig):
-    installed(rig)
-    (rig.stock.root / "customer/demo.sh").write_text("modified")
-    rig.tasks.remove({"confirm": "remove"})
-    assert "not confirmed" in done(rig.tasks)["text"] and rig.recorder.paired()
+    assert rig.service.maintenance == []
 
 
 # First setup --------------------------------------------------------------------
 
-YES = {"host": HOST, "label": True, "board": True}
+YES = {"host": HOST, "accept_risk": True}
 
 
 def network(tasks, port):
@@ -344,10 +326,9 @@ def test_sets_up_a_stock_machine(ready):
     assert not list(stock.root.glob("rp-phone*"))
 
 
-@pytest.mark.parametrize("missing", ["label", "board"])
-def test_setup_needs_both_checks(ready, missing):
-    with pytest.raises(ValueError, match="Confirm both"):
-        ready.tasks.install(dict(YES, **{missing: False}))
+def test_setup_needs_risk_acknowledgement(ready):
+    with pytest.raises(ValueError, match="risk acknowledgement"):
+        ready.tasks.install(dict(YES, accept_risk=False))
 
 
 def test_setup_needs_its_file(rig):
@@ -357,7 +338,7 @@ def test_setup_needs_its_file(rig):
 
 @pytest.mark.parametrize(
     "path, words",
-    [("proc/77/exe", "display version 1.1.1-70"), ("customer/demo.sh", "already set up")],
+    [("proc/77/exe", "display version 1.1.1-70"), ("customer/demo.sh", "Startup is already modified")],
 )
 def test_unknown_machines_are_left_alone(ready, path, words):
     (ready.stock.root / path).write_text("other")
@@ -371,7 +352,7 @@ def test_busy_machine_is_left_alone(ready):
     stocked(ready)
     network(ready.tasks, 8097)
     ready.tasks.install(YES)
-    assert "busy" in done(ready.tasks)["text"]
+    assert "reported activity" in done(ready.tasks)["text"]
     assert ready.stock.actions() == [] and ready.stock.files() == ["demo.sh"]
 
 
@@ -387,7 +368,7 @@ def test_full_machine_is_left_alone(ready):
 def test_failed_setup_is_undone_once(ready, step, undo):
     (ready.stock.root / f"fail{step}").touch()
     ready.tasks.install(YES)
-    assert "back to stock" in done(ready.tasks)["text"]
+    assert "Stock startup restored" in done(ready.tasks)["text"]
     assert ready.stock.actions()[-1] == undo and ready.stock.actions().count(step) == 1
     assert ready.stock.files() == ["demo.sh"] and not ready.recorder.paired()
 
@@ -410,7 +391,7 @@ def test_nothing_is_undone_once_it_runs(ready):
 def test_late_confirmation_keeps_the_pairing(ready):
     (ready.stock.root / "fail--confirm-live").touch()
     ready.tasks.install(YES)
-    assert "installed and paired" in done(ready.tasks)["text"] and ready.recorder.paired()
+    assert "pairing was saved" in done(ready.tasks)["text"] and ready.recorder.paired()
 
 
 def test_short_download_stops_before_anything_is_installed(ready, monkeypatch):

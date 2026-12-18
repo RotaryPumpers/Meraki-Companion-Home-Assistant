@@ -51,3 +51,5 @@ dialog{border:1.5px solid var(--edge);border-radius:22px;padding:20px;width:min(
 /* Record fills a tablet screen, whatever its height. */
 @media(min-width:761px) and (min-height:560px){main{padding-bottom:16px}#live .rec{height:calc(100vh - 82px);align-items:stretch;grid-template-columns:minmax(0,5fr) minmax(0,7fr)}#live .ring-card{justify-content:space-evenly}#live .ring{max-width:min(100%,calc(100vh - 324px))}#live .nums b{font-size:clamp(46px,5vw,62px)}#live .stack{display:flex;flex-direction:column;min-height:0}#live .stack .stack{flex:none}#graph-card{flex:1 1 0px;min-height:190px;display:flex;flex-direction:column}#graph-card .key{flex:none}#live-graph{flex:2 1 0px;height:0;min-height:80px}#flow-part{flex:1 1 0px;display:flex;flex-direction:column;min-height:64px}#flow-graph{flex:1 1 0px;height:0;min-height:40px}}
 @media(max-width:560px){#live-recipe .quick{flex-wrap:wrap}#live-recipe .quick>.stack{flex:1 0 100%;grid-template-columns:1fr 1fr}}
+
+.install-warning{white-space:pre-wrap;font-size:15px;line-height:1.5;margin:14px 0}.on-machine{color:var(--green);font-weight:600;margin-top:6px}dialog{max-height:calc(100dvh - 32px);overflow:auto}

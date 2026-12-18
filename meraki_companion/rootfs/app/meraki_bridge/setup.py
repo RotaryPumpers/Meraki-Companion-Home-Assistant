@@ -27,6 +27,14 @@ NOTHING = "Nothing was installed"
 KEEP = "Use Pair with this machine to check it. Do not set it up again"
 
 
+class SetupFailure(Stop):
+    """Fixed user message plus a bounded, non-secret check result."""
+
+    def __init__(self, check, value, message):
+        self.check, self.value = check, value
+        super().__init__(f"{message}\nCheck: {check}\nRead: {value}")
+
+
 class Installed(Stop):
     """Companion is on the machine and paired. Only the final check is missing."""
 
@@ -56,15 +64,28 @@ def file_hash(shell, path):
 
 def check(shell):
     """Only a stock machine with the tested display is accepted. Reads, changes nothing."""
-    identity = shell.run("id -u\nuname -m\npidof demo_v9").split()
+    identity = shell.run(
+        "id -u\nuname -m\n"
+        + 'for attempt in 1 2 3 4; do roots=\'\'; for d in /proc/[0-9]*; do p=${d##*/}; x=$(readlink "$d/exe" 2>/dev/null); case "$x" in /customer/demo_v9|/new_customer/demo_v9) ;; *) continue;; esac; t=$(awk \'/^Tgid:/{print $2}\' "$d/status" 2>/dev/null); q=$(awk \'/^PPid:/{print $2}\' "$d/status" 2>/dev/null); [ "$t" = "$p" ] && [ -n "$q" ] || continue; px=$(readlink /proc/$q/exe 2>/dev/null); case "$px" in /customer/demo_v9|/new_customer/demo_v9) continue;; esac; roots="$roots $p"; done; set -- $roots; if [ "$#" -eq 1 ]; then echo "$1"; break; fi; if [ "$attempt" -eq 4 ]; then echo none; else sleep 1; fi; done'
+    ).split()
     if len(identity) != 3 or identity[:2] != ["0", "armv7l"] or not re.fullmatch(r"\d{1,8}", identity[2]):
-        raise Stop(f"This does not look like a supported Meraki. {NOTHING}")
+        raise SetupFailure(
+            "Machine identity",
+            "Expected root, armv7l and one display process",
+            "This machine does not match the supported stock display.",
+        )
     display = file_hash(shell, f"/proc/{identity[2]}/exe")
     if display != DISPLAY:
-        raise Stop(f"Setup supports display version 1.1.1-70 only, and this one is different. {NOTHING}")
+        raise SetupFailure(
+            "Display checksum",
+            display,
+            "Display build is not supported by this package. Requires display version 1.1.1-70.",
+        )
     if file_hash(shell, STARTUP) != STOCK:
-        raise Stop(
-            "This machine is already set up, or its startup was changed. Try Pair with this machine instead"
+        raise SetupFailure(
+            "Stock startup",
+            "Checksum differs from stock",
+            "Startup is already modified or unrecognized. Use the existing machine connection or recovery kit.",
         )
     return identity[2]
 
@@ -106,28 +127,72 @@ def check_idle(shell, tool, payload, pid, capture=CAPTURE):
         )
     finally:
         tidy(shell, path)
-    unsure = Stop(f"The machine's idle state could not be confirmed. {NOTHING}")
-    count, known, busy = 0, False, False
-    lines = [line.strip() for line in output.split("\n")]
-    for line in lines:
-        if not line.startswith("{"):
-            continue
-        try:
+    return electrical_samples(output, pid)
+
+
+def electrical_samples(output, pid):
+    """Same ten-sample identity, activity and electrical checks as Build 145."""
+    rows, known, complete = [], False, False
+    try:
+        for line in output.splitlines():
+            line = line.strip()
+            if line == "RP_IDLE_RC=0":
+                complete = True
+            if not line.startswith("{"):
+                continue
             row = json.loads(line)
             if row.get("type") == "metadata":
-                known = row["display_sha256"] == DISPLAY and str(row["pid"]) == pid
+                known = row.get("display_sha256") == DISPLAY and str(row.get("pid")) == pid
             elif row.get("type") == "sample":
                 r = row["registers"]
-                if len(r) != 112 or row["seq"] != count:
+                if (
+                    len(r) != 112
+                    or row["seq"] != len(rows)
+                    or any(type(v) is not int or not 0 <= v <= 65535 for v in r)
+                ):
                     raise ValueError
-                busy = busy or bool(r[6] or r[16] or r[22] or r[24] or r[52] or r[33] & 0x5240)
-                count += 1
-        except (ValueError, KeyError, TypeError):
-            raise unsure from None
-    if busy or "idle trial stopped" in output:
-        raise Stop(f"The machine is busy. Let it rest and try again. {NOTHING}")
-    if not known or count != 10 or "RP_IDLE_RC=0" not in lines:
-        raise unsure
+                if r[6] or r[16] or r[22] or r[24] or r[52] or r[33] & 0x5240:
+                    raise Stop(
+                        "The display reported activity. Keep the machine idle before trying again. Nothing was installed"
+                    )
+                rows.append(r)
+    except (ValueError, KeyError, TypeError):
+        raise Stop("The machine's idle state could not be confirmed. Nothing was installed") from None
+    if not complete or not known or len(rows) != 10:
+        raise Stop("The machine's idle state could not be confirmed. Nothing was installed")
+    versions = [
+        bytes(sum(([r[i] & 255, r[i] >> 8] for i in range(80, 83)), [])).decode("ascii", "replace")
+        for r in rows
+    ]
+    volts = sorted(r[49] for r in rows)
+    return dict(
+        mcu=versions[0]
+        if len(set(versions)) == 1 and re.fullmatch(r"V[0-9]\.[0-9]\.[0-9]", versions[0])
+        else None,
+        factory=rows[0][67] if len({r[67] for r in rows}) == 1 else None,
+        hz=rows[0][61] if len({r[61] for r in rows}) == 1 else None,
+        volts=volts[len(volts) // 2] if 1 <= volts[0] and volts[-1] <= 300 else None,
+        min_volts=volts[0],
+        max_volts=volts[-1],
+    )
+
+
+def supported(e):
+    return bool(
+        e
+        and e["mcu"] == "V5.1.4"
+        and e["factory"] == 120
+        and e["hz"] == 60
+        and e["min_volts"] >= 85
+        and e["max_volts"] <= 135
+    )
+
+
+def require_supported(e):
+    if not supported(e):
+        raise Stop(
+            "This package requires controller V5.1.4, a 120 V machine and 60 Hz mains with readings within the controller’s 85–135 V boot-check window. Nothing was installed"
+        )
 
 
 def tidy(shell, path):
@@ -142,18 +207,27 @@ def check_plan(text):
         plan = json.loads(text)
     except ValueError:
         plan = {}
-    expected = {
-        "release": "beta-0.3.0",
-        "supported_profile": "us-110",
-        "operator_confirmed_mcu_required": "5.1.4",
-        "storage_headroom_ok": True,
-        "memory_headroom_ok": True,
-        "state": "not installed or recovery unavailable",
-        "detail": "lstat /customer/rotarypumpers-beta-recovery: no such file or directory",
-    }
-    empty = ("preflight_error", "startup_error", "transaction_pending", "staging_pending")
-    if any(plan.get(k) != v for k, v in expected.items()) or any(plan.get(k) for k in empty):
-        raise Stop(f"The machine did not pass the installer's own checks. {NOTHING}")
+    if not (
+        plan.get("release") == "beta-0.3.0"
+        and plan.get("supported_profile") == "us-110"
+        and plan.get("operator_confirmed_mcu_required") == "5.1.4"
+        and plan.get("storage_headroom_ok") is True
+        and plan.get("memory_headroom_ok") is True
+    ):
+        raise Stop("The machine did not pass the installer's own checks. Nothing was installed")
+    if any(
+        plan.get(k) for k in ("preflight_error", "startup_error", "transaction_pending", "staging_pending")
+    ):
+        raise Stop("Startup or a pending transaction needs review. Nothing was installed")
+    ready = plan.get("install_preflight") or {}
+    fresh = (
+        ready.get("kind") == "fresh"
+        and plan.get("state") == "not installed or recovery unavailable"
+        and plan.get("detail") == "lstat /customer/rotarypumpers-beta-recovery: no such file or directory"
+    )
+    retained = ready.get("kind") == "retained" and plan.get("state") in ("installed", "uninstalled")
+    if ready.get("ready") is not True or not (fresh or retained):
+        raise Stop("The retained recovery state could not be confirmed. Nothing was installed")
 
 
 def act(shell, tool, action, extra=""):
@@ -171,8 +245,9 @@ def act(shell, tool, action, extra=""):
         raise Stop("The machine did not confirm a step")
 
 
-def install(shell, base, installer, services, capture=CAPTURE):
+def install(shell, base, installer, services, capture=CAPTURE, prior=None):
     """services: backup(bytes), verify(auth), save(auth) and progress(text)."""
+    services.progress("Checking the machine")
     pid = check(shell)
     if shell.run("pidof rp-settings-service-059-armv7 rp-secure-link-armv7 || true"):
         raise Stop("Companion is already running on this machine. Try Pair with this machine instead")
@@ -182,7 +257,7 @@ def install(shell, base, installer, services, capture=CAPTURE):
     )
     if detach not in ("setsid", "nohup"):
         raise Stop(f"This machine can't start Companion safely. {NOTHING}")
-    services.progress("Saving a backup of the stock startup")
+    services.progress("Saving and checking your private backup")
     try:
         boot = base64.b64decode("".join(shell.run(f"base64 {STARTUP}").split()), validate=True)
     except ValueError:
@@ -193,35 +268,57 @@ def install(shell, base, installer, services, capture=CAPTURE):
     tool = f"/tmp/rp-phone-{secrets.token_hex(12)}"
     staged = activated = starting = False
     try:
+        services.progress("Copying and checking setup tools")
         services.progress("Checking that the machine is idle")
-        check_idle(shell, tool, f"{base}/payload", pid, capture)
+        electrical = check_idle(shell, tool, f"{base}/payload", pid, capture)
+        require_supported(electrical)
+        if prior is not None and any(electrical[k] != prior[k] for k in ("mcu", "factory", "hz")):
+            raise Stop(
+                "Readings changed since compatibility check. Check compatibility again. Nothing was installed"
+            )
         services.progress("Checking the installer")
         fetch(shell, tool, f"{base}/installer", installer["size"], installer["sha"], "installer")
         if shell.run(f"chmod 700 {tool} && {tool} --self-test") != SELF_TEST:
             raise Stop(f"The installer did not pass its own test. {NOTHING}")
         check_plan(shell.run(f"{tool} --plan"))
-        services.progress("Installing. Leave the machine switched on")
+        services.progress("Installing and checking machine software")
         # A failed stage can leave notes behind. The guarded abort accepts only unchanged stock startup.
         staged = True
         act(shell, tool, "stage", f" --source {base}/payload --machine-profile us-110 --mcu-version 5.1.4")
         auth = read_pairing(shell)
+        services.progress("Starting Companion services")
         act(shell, tool, "activate")
         activated = True
-        services.progress("Starting Companion on the machine")
+        services.progress("Starting Companion services")
         starting = True
         shell.run(
             f"{detach} /bin/sh /customer/rotarypumpers-beta/current/service.sh </dev/null >/dev/null 2>&1 &"
         )
-        services.progress("Checking the connection")
+        services.progress("Verifying and saving Home Assistant pairing")
         services.verify(auth)
         services.save(auth)
+        services.progress("Confirming startup and pairing")
         try:
             act(shell, tool, "confirm-live")
         except (Stop, OSError):
-            raise Installed(
-                "Companion is installed and paired, but the last check was not confirmed. "
-                "Switch the machine off and on, then try Pair with this machine"
-            ) from None
+            try:
+                status = json.loads(shell.run(f"{tool} --status"))
+                if not (
+                    status.get("state") == "installed"
+                    and status.get("selected_release") == "beta-0.3.0"
+                    and status.get("startup_selected") == "companion"
+                    and all(
+                        status.get(k) is True
+                        for k in ("startup_confirmed", "payload_verified", "pairing_verified")
+                    )
+                    and all(status.get(k) is False for k in ("transaction_pending", "staging_pending"))
+                ):
+                    raise ValueError
+                services.verify(auth)
+            except (Stop, OSError, ValueError):
+                raise Installed(
+                    "Home Assistant pairing was saved. Startup confirmation was not verified. Keep the backup and do not reinstall"
+                ) from None
     except (Stop, OSError, ValueError) as error:
         if starting:
             if isinstance(error, Installed):
@@ -235,7 +332,7 @@ def install(shell, base, installer, services, capture=CAPTURE):
                     "Setup stopped, and putting stock startup back could not be confirmed. "
                     "Keep the backup and use the recovery kit on your Mac"
                 ) from None
-            raise Stop("Setup stopped. The machine is back to stock and nothing was kept") from None
+            raise Stop("Installation stopped. Stock startup restored. No automatic retry.") from None
         if isinstance(error, Stop):
             raise
         raise Stop(f"The connection to the machine was lost. {NOTHING}") from None
@@ -244,14 +341,19 @@ def install(shell, base, installer, services, capture=CAPTURE):
 
 
 @contextmanager
-def files(package, installer, address, port, bind="0.0.0.0", public=None):
+def files(
+    package, installer, address, port, bind="0.0.0.0", public=None, peer=None, removal=None, receiver=None
+):
     """Lends the checked setup files to the machine, under an address nobody can guess."""
     key = secrets.token_hex(16)
-    served = {f"/{key}/installer": installer.read_bytes()}
-    with zipfile.ZipFile(package) as source:
-        for name in source.namelist():
-            if name != "release.sig":
-                served[f"/{key}/payload/{name}"] = source.read(name)
+    served = {f"/{key}/installer": installer.read_bytes()} if installer else {}
+    if removal is not None:
+        served[f"/{key}/service-return"] = removal.read_bytes()
+    if package is not None:
+        with zipfile.ZipFile(package) as source:
+            for name in source.namelist():
+                if name != "release.sig":
+                    served[f"/{key}/payload/{name}"] = source.read(name)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 60
@@ -259,8 +361,14 @@ def files(package, installer, address, port, bind="0.0.0.0", public=None):
         def log_message(self, *_):
             pass
 
+        def do_POST(self):
+            if receiver is None or self.path != f"/{key}/backup" or (peer and self.client_address[0] != peer):
+                self.send_error(404)
+                return
+            receiver.receive(self)
+
         def do_GET(self):
-            data = served.get(self.path)
+            data = served.get(self.path) if not peer or self.client_address[0] == peer else None
             self.send_response(404 if data is None else 200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(len(data or b"")))

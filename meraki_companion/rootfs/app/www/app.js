@@ -364,7 +364,7 @@ function frame(now) {
   } else liveRing.draw({scene: 'grind', outer: rec.outer, running: rec.running}, now);
 }
 function renderLiveRecipe(step) {
-  const recipe = chosenRecipe(), box = $('live-recipe'), full = !['grind', 'ground', 'brew'].includes(step), key = JSON.stringify([full, canApply(), recipe, bagOf(recipe), shots.length, new Date().getDate()]);
+  const recipe = chosenRecipe(), box = $('live-recipe'), full = !['grind', 'ground', 'brew'].includes(step), key = JSON.stringify([full, canApply(), state.tasks?.applied_recipe, recipe, bagOf(recipe), shots.length, new Date().getDate()]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   const pick = el('button', {onclick: () => show('recipes')}, recipe ? 'Change' : 'Choose a recipe');
@@ -372,7 +372,9 @@ function renderLiveRecipe(step) {
   const bag = bagOf(recipe), days = bag?.roast_date ? ' · ' + many(daysSince(bag.roast_date), 'day') + ' since roast' : '';
   const info = el('div', {}, el('h2', {}, recipe.name), el('p', {class: 'muted'}, (!bag ? 'No bag set' : bag.name !== recipe.name ? bag.name : bag.brand || bag.name) + days));
   info.append(el('p', {class: 'facts'}, plain(recipe.dose_g) + ' → ' + range(recipe.yield_g, recipe.yield_max_g, ' g') + ' · ' + plain(recipe.brew_c) + ' °C · grind ' + recipe.grind + (windowOf(recipe) ? ' · ' + range(recipe.time_s, recipe.time_max_s, ' s') : '')));
-  box.replaceChildren(el('div', {class: 'quick'}, photo(recipe), info, full && el('div', {class: 'stack'}, canApply() && el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine'), pick)));
+  const applied = state.tasks?.applied_recipe === recipe.id;
+  if (applied) info.append(el('p', {class: 'on-machine'}, '✓ On the machine'));
+  box.replaceChildren(el('div', {class: 'quick'}, photo(recipe), info, full && el('div', {class: 'stack'}, !applied && canApply() && el('button', {class: 'primary', onclick: () => applyRecipe(recipe)}, 'Put on machine'), pick)));
 }
 
 // Screens --------------------------------------------------------------------------
@@ -738,7 +740,7 @@ function renderMachine(off) {
   const tasks = state.tasks, paired = state.paired !== false, soft = tasks?.software || {}, job = tasks?.job;
   $('pair-state').textContent = paired ? 'Paired. Press Pair with this machine again if Companion was newly installed on it. Your phone stays paired.' : 'Not paired yet. Companion must already be on the machine. If it is still stock, use Set up your Meraki below.';
   $('pair-choose').disabled = off || state.recording;
-  $('software-card').hidden = !tasks || !paired; $('setup-card').hidden = !tasks || !connection?.can_pair; $('startup-backup').hidden = !soft.backup;
+  $('software-card').hidden = !tasks || (!paired && !tasks.removal_pending); $('setup-card').hidden = !tasks || !connection?.can_pair; $('startup-backup').hidden = !soft.backup;
   if (!tasks) { $('find').hidden = $('pair').hidden = true; return; }
   if (tasks.host && !$('host').dataset.set) { $('host').value = tasks.host; $('host').dataset.set = '1'; }
   for (const id of ['find', 'pair', 'look', 'update', 'remove', 'kit-choose', 'check']) $(id).disabled = off;
@@ -750,12 +752,13 @@ function renderMachine(off) {
   }
   $('software-state').textContent = soft.version ? soft.version + (soft.free_mb != null ? ' · ' + soft.free_mb + ' MB free' : '') + (soft.update ? ' · ' + soft.update + ' is ready' : '') : 'Check what your machine has, and whether something newer is out.';
   $('update').hidden = !soft.update; $('look').classList.toggle('primary', !soft.update);
-  $('kit-state').textContent = soft.can_install ? 'Ready: ' + soft.package : soft.package ? soft.package + ' can update a machine, but not set one up.' : 'Pick the Meraki machine setup file, or leave this and Check this machine looks for it online.';
+  $('kit-state').textContent = soft.can_install ? 'Ready · Build 145 bundled files · beta-0.3.0 · works offline' : 'Bundled setup files could not be verified. No installation will run.';
   const checked = job?.kind === 'check' && !job.running && job.ok && job.found?.[0] === $('host').value.trim();
   if (checked) setupHost = job.found[0];
   const ready = !!setupHost && setupHost === $('host').value.trim();
-  $('check-state').textContent = ready ? '✓ Can be set up' : '';
-  $('install').disabled = off || !ready || !soft.can_install || !$('tick-label').checked || !$('tick-board').checked;
+  const detected = tasks.compatibility;
+  $('check-state').textContent = ready && detected ? '✓ Display 1.1.1-70 · Controller ' + detected.mcu + ' · ' + detected.factory + ' V machine · ' + detected.volts + ' V / ' + detected.hz + ' Hz' : '';
+  $('install').disabled = off || !ready || !soft.can_install;
 }
 let setupHost = '';
 const hostNow = () => $('host').value.trim();
@@ -763,10 +766,24 @@ $('find').onclick = () => task('find');
 $('pair').onclick = () => task('pair', {host: hostNow()});
 $('look').onclick = () => task('look');
 $('update').onclick = () => ask('Update the machine to ' + state.tasks.software.update + '?', 'Leave the machine on and idle. If the new version does not pass its own checks, the machine goes back to the one it has.', 'Update', () => task('update'));
-$('remove').onclick = () => ask('Remove Companion from the machine?', 'This puts the stock startup back and removes Companion\'s files from the machine. Your phone and Home Assistant can no longer connect to it. Your shots, recipes and Care stay here.', 'Continue', () => ask('Are you sure?', 'The machine goes back to stock. To use Companion again, you would set it up from the start.', 'Remove', () => task('remove', {confirm: 'remove'})));
+$('remove').onclick = () => {
+  const clean = el('input', {type: 'checkbox', id: 'remove-clean'});
+  const saved = state.tasks?.removal_pending;
+  open(saved ? 'Resume removal' : 'Remove Companion from the machine?', el('p', {}, 'A verified private recovery backup is saved first in /data/shots/machine-recovery/. Removal restores stock startup, then asks for two manual restarts. Your Home Assistant shots, recipes and backups stay here.'),
+    !saved && el('label', {class: 'inline'}, clean, 'Also remove machine recovery and forget this App’s pairing. Leave off for an easy reinstall.'),
+    el('div', {class: 'row gap-top'}, el('button', {class: 'danger', onclick: () => { close(); task('remove', {confirm: 'remove', clean: saved ? state.tasks.removal_clean : clean.checked}); }}, saved ? 'Resume' : 'Remove'), cancel()));
+};
 $('check').onclick = () => { setupHost = ''; task('check', {host: hostNow()}); };
-$('tick-label').onchange = $('tick-board').onchange = $('host').oninput = () => render();
-$('install').onclick = () => ask('Set up this machine?', 'Companion will be put on the machine at ' + setupHost + '. Leave it on and idle. If a step does not check out, setup stops and puts stock startup back.', 'Set it up', () => task('install', {host: setupHost, label: $('tick-label').checked, board: $('tick-board').checked}));
+$('host').oninput = () => { setupHost = ''; render(); };
+function installWarning() {
+  const warning = state.tasks?.install_warning;
+  if (!warning || !setupHost) return;
+  const tick = el('input', {type: 'checkbox', id: 'install-accept'});
+  const install = el('button', {class: 'primary', disabled: true, onclick: () => { if (!tick.checked) return; close(); task('install', {host: setupHost, accept_risk: true}); }}, 'Install');
+  tick.onchange = () => { install.disabled = !tick.checked; };
+  open(warning.title, el('div', {class: 'install-warning'}, warning.text), el('label', {class: 'inline'}, tick, warning.accept), el('div', {class: 'row gap-top'}, install, cancel()));
+}
+$('install').onclick = installWarning;
 $('kit-choose').onclick = () => $('kit-file').click();
 $('kit-file').onchange = async event => {
   const file = event.target.files[0]; event.target.value = ''; if (!file || busy) return;

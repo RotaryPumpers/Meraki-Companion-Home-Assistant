@@ -5,6 +5,7 @@ No login is attempted, and nothing that is sent or received is ever logged."""
 import re
 import secrets
 import socket
+import time
 
 PORT = 23
 LIMIT = 65536
@@ -16,16 +17,16 @@ class Stop(Exception):
 
 
 class Shell:
-    def __init__(self, host, port=PORT):
+    def __init__(self, host, port=PORT, timeout=1500):
+        self.command_timeout = timeout
         try:
             self.socket = socket.create_connection((host, port), timeout=5)
         except OSError:
             raise Stop("The machine did not answer. Check that it is switched on and on your WiFi") from None
         try:
             self.socket.settimeout(8)
-            self.stream = self.socket.makefile("rb")
             self.read_until(None, None)
-            self.socket.settimeout(600)
+            self.socket.settimeout(1)
         except (OSError, Stop):
             self.close()
             raise Stop("The machine did not open its setup connection. No login was attempted") from None
@@ -40,10 +41,16 @@ class Shell:
         self.socket.close()
 
     def byte(self):
-        data = self.stream.read(1)
-        if not data:
-            raise ConnectionError("The connection to the machine was lost")
-        return data[0]
+        while time.monotonic() < self.deadline:
+            self.socket.settimeout(min(1, max(0.001, self.deadline - time.monotonic())))
+            try:
+                data = self.socket.recv(1)
+            except socket.timeout:
+                continue
+            if not data:
+                raise ConnectionError("The connection to the machine was lost")
+            return data[0]
+        raise TimeoutError("Machine shell response timed out")
 
     def negotiate(self):
         """Turns down every telnet option. Returns a literal 255 if that was meant."""
@@ -63,7 +70,8 @@ class Shell:
                 self.socket.sendall(bytes((255, 252 if verb == 253 else 254, option)))
         return b""
 
-    def read_until(self, begin, end):
+    def read_until(self, begin, end, timeout=8):
+        self.deadline = time.monotonic() + timeout
         text = bytearray()
         while len(text) < LIMIT:
             c = self.byte()
@@ -87,10 +95,16 @@ class Shell:
                     return text[a + len(begin) + 2 : z].decode("utf-8", "replace").strip()
         raise Stop("The machine sent more than expected")
 
-    def run(self, body):
+    def run(self, body, timeout=None):
         if len(body) > 2000 or "\r" in body:
             raise ValueError("Invalid command")
         tag = f"RP_SETUP_{secrets.token_hex(12)}"
         wire = f"{{ printf '\\n%s\\n' '{tag}_BEGIN';\n{body}\nprintf '\\n%s\\n' '{tag}_END';\n}}\r\n"
         self.socket.sendall(wire.encode("ascii"))
-        return self.read_until(f"{tag}_BEGIN".encode(), f"{tag}_END".encode())
+        try:
+            return self.read_until(
+                f"{tag}_BEGIN".encode(), f"{tag}_END".encode(), timeout or self.command_timeout
+            )
+        except (OSError, Stop):
+            self.close()
+            raise

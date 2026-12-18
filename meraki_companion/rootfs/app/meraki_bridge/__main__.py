@@ -59,7 +59,7 @@ def main():
         api_token = token_path.read_text().strip()
         scan = None if packet or address else args.pairing
         recorder = Recorder(host, 9443, auth, args.shots, scan)
-        tasks = Tasks(recorder, Shelf(Path("/data/software")))
+        tasks = Tasks(recorder, Shelf(Path("/data/software")).bundled())
         servers = [
             web_server("0.0.0.0", 8099, recorder, mode="ingress", api_token=api_token, tasks=tasks),
             web_server("0.0.0.0", 8098, recorder, mode="api", api_token=api_token),

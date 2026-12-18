@@ -388,6 +388,7 @@ class Recorder:
                 water=s.r[52] / 100,
                 heating=[min(100, s.r[62]), min(100, s.r[63])],
                 brewing=s.active,
+                preinfusion=bool(s.preferences[0]),
                 target=s.r[11] / 10 + 5,
                 dose_target=s.r[4] / 10,
                 yield_target=s.r[23] / 10,

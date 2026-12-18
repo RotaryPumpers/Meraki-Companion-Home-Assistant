@@ -13,7 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
 
-from . import control, setup
+from . import control, install_warning, removal, setup
 from .control import Control, Unconfirmed
 from .library import read, write, write_bytes
 from .protocol import check_link, pinned, private_ipv4, read_answer
@@ -86,6 +86,12 @@ class Tasks:
             self.note(text=self.stopped("The App restarted in the middle of it"))
         self.backup = recorder.directory / "stock-startup-backup.sh"
         self.software = {}
+        self.compatibility = None
+        self.removal_store = removal.Store(recorder.directory)
+        self.removal_factory = lambda host, clean: removal.Machine(self, host, clean)
+        self.applied_file = recorder.directory / "applied-recipe.json"
+        self.applied = read(self.applied_file, None)
+        self.applied_at = 0
 
     def state(self):
         change = self.change
@@ -93,11 +99,20 @@ class Tasks:
             host=self.recorder.host,
             job=self.job and dict(self.job),
             change=change and {k: change.get(k) for k in ("recipe", "name", "done", "text", "can_check")},
+            compatibility=self.compatibility,
+            applied_recipe=self.applied_state(),
+            install_warning=dict(
+                title=install_warning.TITLE, text=install_warning.TEXT, accept=install_warning.ACCEPT
+            ),
+            removal_pending=self.removal_store.file.exists(),
+            removal_clean=(read(self.removal_store.file, {}) or {}).get("clean", False),
             software=dict(
                 self.software,
                 package=self.shelf.version,
-                can_install=self.shelf.can_install,
+                can_install=bool(getattr(self.shelf, "setup_package", None)) or self.shelf.can_install,
                 backup=self.backup.exists(),
+                backup_location="/data/shots/stock-startup-backup.sh",
+                recovery_location="/data/shots/machine-recovery",
             ),
         )
 
@@ -151,6 +166,13 @@ class Tasks:
         except ValueError:
             raise ValueError("Enter the machine's address, for example 192.168.1.50") from None
 
+    def same_network(self, host):
+        mine, _ = self.network()
+        if ipaddress.ip_address(host) not in mine.network or (
+            ipaddress.ip_address(host) == mine.ip and not mine.ip.is_loopback
+        ):
+            raise Stop("Connect to the same home network as the Meraki")
+
     def open_shell(self, host):
         return Shell(host, self.shell_port)
 
@@ -170,7 +192,7 @@ class Tasks:
                 return None
 
         hosts = [host for host in near.hosts() if host != mine.ip]
-        with ThreadPoolExecutor(32) as pool:
+        with ThreadPoolExecutor(24) as pool:
             found = [host for host in pool.map(answers, hosts) if host]
         self.job = dict(self.job, found=found)
         if not found:
@@ -186,6 +208,7 @@ class Tasks:
         self.begin("pair", lambda: self.do_pair(host), "Asking the machine for its pairing")
 
     def do_pair(self, host):
+        self.same_network(host)
         with self.open_shell(host) as shell:
             auth = setup.read_pairing(shell)
         self.say("Checking the new pairing")
@@ -275,7 +298,7 @@ class Tasks:
     def do_update(self):
         before = self.status()
         version = before["version"]
-        if not self.shelf.version or order(self.shelf.version) <= order(version):
+        if not self.shelf.version:
             found = self.shelf.newest()
             if not found or order(found[0]) <= order(version):
                 raise Stop(f"Your machine already has the newest version, {version}")
@@ -296,7 +319,7 @@ class Tasks:
         self.accepted(answer)
         self.say("The machine is installing and checking itself")
         fresh = False
-        for _ in range(60):
+        for _ in range(90):
             time.sleep(self.pause)
             try:
                 now = self.status()
@@ -304,16 +327,25 @@ class Tasks:
                 fresh = True
                 continue
             last = now["last_result"]
-            if last.get("status") == "healthy" and now["version"] == target:
+            if last == before["last_result"]:
+                continue
+            if (
+                last.get("operation") == "update"
+                and last.get("status") == "healthy"
+                and now["version"] == target
+            ):
                 self.software["update"] = None
                 return f"Updated to {target}. The machine checked itself and is healthy"
             # An earlier update's result must not be mistaken for this one's.
             fresh = fresh or last != before["last_result"]
             if not fresh:
                 continue
-            if last.get("status") == "rolled_back":
+            if last.get("operation") == "update" and last.get("status") == "rolled_back":
                 raise Stop(f"The update did not pass its checks. The machine went back to {version}")
-            if last.get("status") == "failed_recovery_required":
+            if (
+                last.get("operation") in ("update", "maintenance")
+                and last.get("status") == "failed_recovery_required"
+            ):
                 raise Stop("The update needs help. Use the recovery kit on your Mac")
         raise Stop("The result is not confirmed yet. Check for updates before you try again")
 
@@ -324,39 +356,28 @@ class Tasks:
             raise Stop(why)
 
     def remove(self, data):
-        self.paired()
+        pending = self.removal_store.load()
+        if not pending:
+            self.paired()
+        self.remove_host = pending["host"] if pending else self.recorder.host
         self.settled()
         if data.get("confirm") != "remove":
             raise ValueError("Confirm the removal first")
-        self.begin("remove", self.do_remove, "Asking the machine to go back to stock")
+        self.remove_clean = data.get("clean", False)
+        if type(self.remove_clean) is not bool:
+            raise ValueError("Choose what to keep on the machine")
+        self.begin("remove", self.do_remove, "Saving a private recovery backup before removal")
 
     def do_remove(self):
-        host = self.recorder.host
-        try:
-            answer = self.ask("remove", 240)
-        except (OSError, ValueError):
-            raise Stop(
-                "The connection ended early. Check the machine's software before trying again"
-            ) from None
-        self.accepted(answer)
-        self.say("The machine is putting stock startup back")
-        stock = False
-        for _ in range(60):
-            time.sleep(self.pause)
-            try:
-                with self.open_shell(host) as shell:
-                    stock = setup.file_hash(shell, setup.STARTUP) == setup.STOCK
-                    running = shell.run("pidof rp-settings-service-059-armv7 rp-secure-link-armv7 || true")
-                    folder = shell.run("[ -e /customer/rotarypumpers-beta ] && echo there || true")
-            except (OSError, Stop):
-                continue
-            if stock and not running and not folder:
+        def complete(clean):
+            self.clear_applied()
+            self.recorder.set_stay(False)
+            if clean:
                 self.gone()
-                return "Companion is removed. Your machine is back to stock. Your shots and recipes stay here"
-        if stock:
-            self.gone()
-            return "Stock startup is back. Switch the machine off and on to finish"
-        raise Stop("The machine accepted, but the result is not confirmed. Check its software again")
+
+        flow = removal.Workflow(self.removal_store, self.removal_factory, self.say, complete=complete)
+        flow.run(self.remove_host, self.remove_clean)
+        return "Removed. Your Meraki is back to stock ✓. Your Home Assistant shots, recipes and private backup were kept"
 
     def gone(self):
         self.recorder.unpair()
@@ -369,26 +390,37 @@ class Tasks:
         self.begin("check", lambda: self.do_check(host), "Checking this machine")
 
     def do_check(self, host):
-        with self.open_shell(host) as shell:
-            setup.check(shell)
+        self.same_network(host)
+        self.compatibility = None
+        mine, port = self.network()
+        if not port:
+            raise Stop(
+                "Home Assistant has the setup port switched off. Turn on 8097 in the App's Configuration"
+            )
+        package = getattr(self.shelf, "setup_package", self.shelf.package)
+        installer = getattr(self.shelf, "setup_installer", self.shelf.installer)
+        with setup.files(package, installer, mine.ip, self.serve_port, public=port, peer=host) as url:
+            with self.open_shell(host) as shell:
+                pid = setup.check(shell)
+                electrical = setup.check_idle(
+                    shell,
+                    "/tmp/rp-phone-" + __import__("secrets").token_hex(12),
+                    url + "/payload",
+                    pid,
+                    self.capture,
+                )
+                setup.require_supported(electrical)
+        self.compatibility = dict(host=host, **electrical)
         self.job = dict(self.job, found=[host])
-        if not self.shelf.can_install:
-            try:
-                self.say("Looking for the setup files")
-                found = self.shelf.newest()
-                if found and self.shelf.version != found[0]:
-                    self.shelf.get(found)
-            except (OSError, ValueError, KeyError, TypeError):
-                pass  # They can still be picked by hand.
-        return "This machine can be set up. It has the supported display and is still stock"
+        return "This machine can be set up. Display 1.1.1-70, controller V5.1.4, US 120 V / 60 Hz and stock startup verified"
 
     def install(self, data):
         if self.recorder.pairing_file is None:
             raise ValueError("Pairing is set in the App configuration")
         host = self.address(data)
-        if data.get("label") is not True or data.get("board") is not True:
-            raise ValueError("Confirm both checks on the machine first")
-        if not self.shelf.can_install:
+        if data.get("accept_risk") is not True:
+            raise ValueError("Read Before you install and tick the risk acknowledgement first")
+        if not (getattr(self.shelf, "setup_package", None) or self.shelf.can_install):
             raise ValueError("Choose the machine setup file first")
         self.settled()
         self.begin("install", lambda: self.do_install(host), "Checking this machine")
@@ -399,14 +431,23 @@ class Tasks:
             raise Stop(
                 "Home Assistant has the setup port switched off. Turn on 8097 in the App's Configuration"
             )
+        prior = self.compatibility if self.compatibility and self.compatibility["host"] == host else None
+        if prior is None:
+            self.do_check(host)
+            prior = self.compatibility
         services = Services(self, host)
-        installer = self.shelf.installers[self.shelf.version]
+        installer = self.shelf.installers["beta-0.3.0"]
         with setup.files(
-            self.shelf.package, self.shelf.installer, mine.ip, self.serve_port, public=port
+            getattr(self.shelf, "setup_package", self.shelf.package),
+            getattr(self.shelf, "setup_installer", self.shelf.installer),
+            mine.ip,
+            self.serve_port,
+            public=port,
+            peer=host,
         ) as url:
             with self.open_shell(host) as shell:
-                setup.install(shell, url, installer, services, self.capture)
-        return "Your Meraki is set up and paired with Home Assistant. Keep the backup somewhere safe"
+                setup.install(shell, url, installer, services, self.capture, prior)
+        return "Your Meraki is set up and paired with Home Assistant. Verified startup backup: /data/shots/stock-startup-backup.sh (kept through App updates and restarts)"
 
     # Recipes -----------------------------------------------------------------
 
@@ -440,7 +481,40 @@ class Tasks:
         self.change = None
         self.file.unlink(missing_ok=True)
 
+    def clear_applied(self):
+        self.applied = None
+        self.applied_file.unlink(missing_ok=True)
+
+    def applied_state(self):
+        if not self.applied:
+            return None
+        current = self.recorder.library.recipe(self.applied["id"])
+        if current is None or any(
+            current.get(k) != self.applied["recipe"].get(k)
+            for k in ("brew_c", "dose_g", "yield_g", "preinfusion_mode")
+        ):
+            self.clear_applied()
+            return None
+        if self.recorder.updated and self.recorder.updated > self.applied_at:
+            live = self.recorder.live
+            wanted = self.applied["recipe"]
+            for field, key in (("target", "brew_c"), ("dose_target", "dose_g"), ("yield_target", "yield_g")):
+                if live.get(field) is not None and abs(live[field] - wanted[key]) > 0.05:
+                    self.clear_applied()
+                    return None
+            mode = wanted.get("preinfusion_mode")
+            if (
+                mode in ("on", "off")
+                and live.get("preinfusion") is not None
+                and live["preinfusion"] != (mode == "on")
+            ):
+                self.clear_applied()
+                return None
+        return self.applied["id"]
+
     def do_apply(self, recipe):
+        self.clear_applied()
+
         def journal(**changes):
             new = dict(self.change or {}, recipe=recipe["id"], name=recipe["name"], **changes)
             new.update(done=new["completed"], can_check=bool(new["request"]))
@@ -462,6 +536,9 @@ class Tasks:
         with self.recorder.lock:
             if self.recorder.library.recipe(recipe["id"]):
                 self.recorder.library.save(selected=recipe["id"])
+        self.applied = dict(id=recipe["id"], recipe=recipe)
+        self.applied_at = time.monotonic()
+        write(self.applied_file, self.applied)
         text = f"{recipe['name']} is on the machine. Set the grinder to {recipe['grind']} by hand"
         if able.get("home_appearance") is True:
             try:

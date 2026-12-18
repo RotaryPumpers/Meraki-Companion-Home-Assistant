@@ -14,3 +14,9 @@ api-token
 !tests/app/fixtures/*.jsonl
 data/
 .env
+
+# Runtime recovery data and identity never belong in source.
+machine-recovery/
+removal-progress.json
+applied-recipe.json
+stock-startup-backup.sh

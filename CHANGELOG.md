@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2
+
+- Keep the copper ring filled when grinding or brewing finishes.
+- Freeze the brew clock at pump stop, including final drips and the saved shot.
+- Detect first drip from a sustained rise above a stable tare; show a dash and omit the value when unavailable.
+
 ## 0.6.1
 
 - Record fills the whole tablet screen in every step.

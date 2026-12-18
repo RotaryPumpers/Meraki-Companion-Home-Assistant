@@ -17,7 +17,7 @@ import zipfile
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from meraki_bridge import setup, software
 
-KEY = Ed25519PrivateKey.from_private_bytes(b"\x07" * 32)
+KEY = Ed25519PrivateKey.generate()  # Ephemeral test-only signing key; never stored.
 PUBLIC = KEY.public_key().public_bytes_raw()
 INSTALLER = r"""#!/bin/sh
 root=ROOT; base=$root/customer/rotarypumpers-beta; keep=$root/customer/rotarypumpers-beta-recovery
@@ -91,6 +91,11 @@ class Stock:
         export = dict(auth, protocol="rp-secure-stream-v1", port=9443)
         (root / "export").write_text(json.dumps(export))
         script(root / "bin/wget", WGET)
+        # Match BusyBox's file argument on macOS as well as Linux.
+        script(
+            root / "bin/base64",
+            f"#!{sys.executable}\nimport base64,sys\nsys.stdout.write(base64.b64encode(open(sys.argv[1], 'rb').read()).decode()+'\\n')\n",
+        )
         script(root / "bin/uname", "#!/bin/sh\necho armv7l\n")
         script(root / "bin/id", "#!/bin/sh\necho 0\n")
         script(

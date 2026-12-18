@@ -30,3 +30,36 @@ def saved_cup_flow(samples, *, trailing=False):
             )
             rates.append(max(0, slope) if slope >= -0.1 else None)
     return rates
+
+
+def first_drip(samples, stop):
+    """Build 145's sustained scale rise, with a measured near-zero baseline."""
+    import math
+
+    if len(samples) < 3 or stop is None:
+        return None
+    tare = samples[:3]
+    if any(not all(math.isfinite(v) for v in row[:2]) for row in samples):
+        return None
+    if any(t < 0 or t > 1.5 or abs(w) > 0.300001 for t, w, *_ in tare):
+        return None
+    weights = sorted(row[1] for row in tare)
+    if weights[-1] - weights[0] > 0.200001:
+        return None
+    baseline = weights[1]
+    previous, previous_weight, candidate, sustained = 0, baseline, None, 0
+    for t, w, *_ in samples:
+        if t > stop:
+            break
+        if t < previous or t - previous > 0.85 or w < previous_weight - 2 or w - previous_weight > 10:
+            return None
+        if w - baseline >= 0.3 - 1e-8:
+            if not sustained:
+                candidate = t
+            sustained += 1
+            if sustained >= 2:
+                return candidate if candidate > 0 else None
+        else:
+            sustained, candidate = 0, None
+        previous, previous_weight = t, w
+    return None

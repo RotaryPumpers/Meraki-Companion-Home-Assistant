@@ -423,7 +423,9 @@ class Recorder:
                 phase=self.phase,
                 samples=list(self.samples),
                 settled_yield=None if live or not last else last["settled_yield"],
-                live=dict(self.live),
+                live=dict(
+                    self.live, stopped_seconds=round(brew.duration, 3) if brew and brew.stop_bounds else None
+                ),
                 target=self.live.get("target") or (last or {}).get("target"),
                 age=None if self.updated is None else time.monotonic() - self.updated,
                 flow=live_flow(self.samples) if brew and not brew.stop_bounds else None,

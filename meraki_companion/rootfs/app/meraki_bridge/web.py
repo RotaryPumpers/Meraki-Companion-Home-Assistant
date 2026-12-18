@@ -22,6 +22,7 @@ PAGES = {
     "": "text/html",
     "app.css": "text/css",
     "app.js": "text/javascript",
+    "record-values.js": "text/javascript",
     "jsQR.js": "text/javascript",
     "SpaceGrotesk.woff": "font/woff",
 }

@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 
 from .care import instant
+from .flow import first_drip
 from .library import bag_snapshot, clean_recipe, write_bytes
 
 MAX_FILE = 8_000_000
@@ -49,7 +50,7 @@ def summarize(brew, recipe, bag, zone, saved_at):
     """The summary written after a recorded shot settles."""
     s = brew.first
     p = s.preferences
-    return dict(
+    summary = dict(
         type="summary",
         source="home_assistant",
         saved_at=saved_at,
@@ -78,6 +79,11 @@ def summarize(brew, recipe, bag, zone, saved_at):
         recipe=snapshot(recipe),
         bag=bag_snapshot(bag, s.utc, zone) if bag else None,
     )
+
+    drip = first_drip(brew.samples, summary["stop_elapsed"])
+    if drip is not None:
+        summary["first_drip_s"] = drip
+    return summary
 
 
 def scrub(registers):

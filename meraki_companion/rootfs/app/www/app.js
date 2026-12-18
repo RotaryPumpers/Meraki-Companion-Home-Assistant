@@ -265,7 +265,7 @@ function stepNow() {
 }
 function renderRecord(off, fresh) {
   const live = state.live || {}, step = stepNow(), recipe = step === 'saved' ? judge(state.last_shot) : chosenRecipe(), rows = state.samples || [], last = state.last_shot, heard = performance.now();
-  if (step !== rec.step) { rec.outer = rec.inner = 0; rec.warm = null; if (step === 'grind') rec.dose = []; }
+  if (step !== rec.step) { if (!RecordValues.continues(rec.step, step)) rec.outer = rec.inner = 0; rec.warm = null; if (step === 'grind') rec.dose = []; }
   const idle = step === 'ready' && resting?.samples ? resting : null;
   if (step === 'ready') rest();
   rec.idle = idle && !fresh ? idle : null; rec.step = step; rec.recipe = rec.idle ? judge(idle) : recipe; rec.running = false; rec.phase = state.phase; rec.heard = heard;
@@ -279,8 +279,8 @@ function renderRecord(off, fresh) {
   } else if (step === 'brew') {
     const weight = state.phase === 'taring' ? 0 : Math.max(0, live.weight || 0), target = live.yield_target || recipe?.yield_g;
     rec.running = state.phase === 'brewing' && weight >= .15; rec.goal = target > 0 ? weight / target : 0;
-    rec.sec = rows.at(-1)?.[0] || 0; rec.age = state.age || 0;
-    numbers($('nums'), weight.toFixed(1), 'of ' + plain(target) + ' g', rec.sec.toFixed(1), aim(recipe));
+    rec.sec = RecordValues.seconds(state.phase, rows, live.stopped_seconds); rec.age = state.age || 0;
+    numbers($('nums'), weight.toFixed(1), 'of ' + plain(target) + ' g', num(rec.sec), aim(recipe));
     if (state.phase === 'settling') line = 'Final drips'; else if (weight < .3) line = 'Waiting for the first drops';
   } else if (step === 'saved') {
     const target = last.recipe?.yield_g || last.yield_target;
@@ -495,7 +495,7 @@ function drawShot() {
   chart('detail-flow', [flowLine((s.flow ||= flow(s.samples).filter(r => r[0] <= stop)).filter(r => !replay || r[0] <= replay.t))], {...flowOptions, seconds: Math.max(seconds, s.samples.at(-1)[0]), times: false});
   const t = timing(recipe, stop); $('detail-hint').hidden = !t?.off;
   if (t?.off) $('detail-hint').replaceChildren(el('strong', {}, t.off + '. ' + t.tip), favourite ? 'Your favourite with this recipe ran ' + num(favourite.elapsed, ' s') + '.' : 'Only a suggestion. Your taste decides.');
-  const dose = s.grind?.settled_dose_g ?? s.recipe?.dose_g ?? s.dose_target, cup = s.settled_yield, drip = s.samples.find(r => r[1] >= .5)?.[0], boiler = s.samples[0][2] || s.boiler_start;
+  const dose = s.grind?.settled_dose_g ?? s.recipe?.dose_g ?? s.dose_target, cup = s.settled_yield, drip = RecordValues.firstDrip(s.samples, s.stop_elapsed), boiler = s.samples[0][2] || s.boiler_start;
   stats($('detail-stats'), [[s.grind?.settled_dose_g ? 'Dose, weighed' : 'Dose, target', num(dose, ' g')], ['Ratio', dose > 0 && cup > 0 ? '1 : ' + (cup / dose).toFixed(2) : '—'], ['Grind', String(s.grind_setting ?? s.recipe?.grind ?? '—')], ['First drip', num(drip, ' s')], ['Boiler', num(boiler || NaN, ' °C')], ['Set to', Number.isFinite(s.target) ? plain(s.target) + ' °C' : '—']]);
 }
 // Replays the pour from the saved readings, at the speed it happened.

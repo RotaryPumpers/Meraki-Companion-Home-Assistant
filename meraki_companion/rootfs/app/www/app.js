@@ -35,17 +35,27 @@ function message(text, good = false) {
   m.textContent = text; m.hidden = !text; m.classList.toggle('good', good);
   if (good) fade = setTimeout(() => message(''), 8000);
 }
+// AbortSignal.timeout is unavailable on iOS 15 (including iPhone 6s).
+// Keep the deadline active through response-body parsing, then always clear it.
+async function request(path, options, timeout, consume) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try { return await consume(await fetch('./' + path, {...options, signal: controller.signal})); }
+  finally { clearTimeout(timer); }
+}
 async function read(path) {
-  const response = await fetch('./' + path, {cache: 'no-store', signal: AbortSignal.timeout(15000)});
-  if (!response.ok) throw Error('Could not load your saved data.');
-  return response.json();
+  return request(path, {cache: 'no-store'}, 15000, response => {
+    if (!response.ok) throw Error('Could not load your saved data.');
+    return response.json();
+  });
 }
 async function send(name, body, timeout = 15000) {
   const raw = body === undefined || body instanceof Blob;
-  const response = await fetch('./' + name, {method: 'POST', headers: {'X-Meraki-Action': name}, body: raw ? body : JSON.stringify(body), signal: AbortSignal.timeout(timeout)});
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Error(data.error || 'That could not be done right now.');
-  return data;
+  return request(name, {method: 'POST', headers: {'X-Meraki-Action': name}, body: raw ? body : JSON.stringify(body)}, timeout, async response => {
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(data.error || 'That could not be done right now.');
+    return data;
+  });
 }
 async function upload(file, progress) {
   const size = 2 * 1024 * 1024, parts = Math.max(1, Math.ceil(file.size / size));

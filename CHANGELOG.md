@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.6
+
+- Restore dashboard loading, Connect, recording and Care on iOS 15 Safari by using AbortController request deadlines instead of AbortSignal.timeout.
+- Keep request deadlines active until response parsing finishes and clear timers on success or failure.
+
 ## 0.6.5
 
 - Use a dedicated, selected-peer-only encrypted backup listener at exactly /backup, matching Build 145 and the real removal tool.

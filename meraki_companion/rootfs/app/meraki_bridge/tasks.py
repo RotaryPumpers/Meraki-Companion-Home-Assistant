@@ -24,6 +24,7 @@ from .software import order
 
 LOGGER = logging.getLogger(__name__)
 SETUP_PORT = 8097
+BACKUP_PORT = 8096
 REFUSED = {
     "recording is active": "Something else is recording from the machine. Disconnect your phone first",
     "maintenance is pending": "The machine is still finishing an earlier update or removal",
@@ -59,6 +60,11 @@ def home_network():
     raise Stop("Home Assistant could not tell which network it is on")
 
 
+def home_backup_port():
+    """The separate, explicitly mapped recovery listener port."""
+    return (supervisor("addons/self/info").get("network") or {}).get(f"{BACKUP_PORT}/tcp")
+
+
 def reason(error):
     """Fixed, plain text only. Never anything the machine or the system wrote."""
     if isinstance(error, (Stop, Unconfirmed)):
@@ -76,6 +82,7 @@ class Tasks:
     def __init__(self, recorder, shelf, network=home_network):
         self.recorder, self.shelf, self.network = recorder, shelf, network
         self.shell_port, self.control_port, self.serve_port = SHELL_PORT, control.PORT, SETUP_PORT
+        self.backup_port, self.backup_public_port = BACKUP_PORT, home_backup_port
         self.pause, self.capture = 2, setup.CAPTURE
         self.lock = threading.Lock()
         self.job = self.worker = None

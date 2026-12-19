@@ -1,5 +1,5 @@
 name: Meraki Companion
-version: "0.6.4"
+version: "0.6.5"
 slug: meraki_companion
 description: Live view, shot journal, recipes, care and Companion setup for a Meraki espresso machine.
 url: https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant
@@ -14,10 +14,12 @@ ingress_port: 8099
 panel_icon: mdi:coffee
 panel_title: Meraki Companion
 ports:
+  8096/tcp: 8096
   8097/tcp: 8097
   8098/tcp: null
 ports_description:
-  8097/tcp: Temporary setup-file and encrypted recovery transfers to the selected machine
+  8096/tcp: Temporary encrypted recovery backup from the selected machine only
+  8097/tcp: Temporary setup-file downloads by the selected machine
   8098/tcp: For the integration. Not needed on your network
 hassio_api: true
 options:

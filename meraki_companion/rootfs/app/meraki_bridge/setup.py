@@ -12,7 +12,6 @@ import socket
 import threading
 import zipfile
 from contextlib import contextmanager
-from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .diagnostics import log_failure
@@ -343,9 +342,7 @@ def install(shell, base, installer, services, capture=CAPTURE, prior=None):
 
 
 @contextmanager
-def files(
-    package, installer, address, port, bind="0.0.0.0", public=None, peer=None, removal=None, receiver=None
-):
+def files(package, installer, address, port, bind="0.0.0.0", public=None, peer=None, removal=None):
     """Lends the checked setup files to the machine, under an address nobody can guess."""
     key = secrets.token_hex(16)
     served = {f"/{key}/installer": installer.read_bytes()} if installer else {}
@@ -358,59 +355,18 @@ def files(
                     served[f"/{key}/payload/{name}"] = source.read(name)
 
     class Handler(BaseHTTPRequestHandler):
-        timeout = 1200 if receiver else 60
+        timeout = 60
 
         def log_message(self, *_):
             pass
-
-        def log_error(self, format, *args):
-            if receiver is not None and "Request timed out" in format:
-                receiver.failed(TimeoutError())
 
         def handle(self):
             if peer and self.client_address[0] != peer:
                 return
             super().handle()
 
-        def parse_request(self):
-            if receiver is None or not self.raw_requestline.startswith(b"POST "):
-                self.connection.settimeout(20)
-                return super().parse_request()
-            self.command, self.request_version, self.close_connection = "POST", "HTTP/1.1", True
-            self.requestline = self.raw_requestline.decode("ascii", "replace").rstrip("\r\n")
-            try:
-                if len(self.requestline) > 1024 or self.requestline != f"POST /{key}/backup HTTP/1.1":
-                    raise ValueError("Invalid request")
-                self.path = f"/{key}/backup"
-                self.headers = Message()
-                count = 0
-                while True:
-                    raw = self.rfile.readline(8194)
-                    if len(raw) == 8194 and not raw.endswith(b"\n"):
-                        raise ValueError("Oversized header")
-                    if not raw or not raw.endswith(b"\n"):
-                        raise EOFError("Incomplete header")
-                    line = raw.replace(b"\r", b"").rstrip(b"\n")
-                    if len(line) > 8192:
-                        raise ValueError("Oversized header")
-                    if not line:
-                        break
-                    count += 1
-                    name, sep, value = line.partition(b":")
-                    if count > 40 or not sep or not name or name.decode("ascii").lower() in self.headers:
-                        raise ValueError("Invalid headers")
-                    self.headers[name.decode("ascii").lower()] = value.decode("ascii").strip()
-                return True
-            except (OSError, ValueError, EOFError) as error:
-                receiver.failed(error)
-                self.send_error(400, "Backup could not be verified")
-                return False
-
         def do_POST(self):
-            if receiver is None or self.path != f"/{key}/backup" or (peer and self.client_address[0] != peer):
-                self.send_error(404)
-                return
-            receiver.receive(self)
+            self.send_error(404)
 
         def do_GET(self):
             data = served.get(self.path) if not peer or self.client_address[0] == peer else None
@@ -429,9 +385,7 @@ def files(
 
     class TransferServer(ThreadingHTTPServer):
         def handle_error(self, request, client_address):
-            log_failure(
-                "Local transfer", receiver=receiver.failure_details() if receiver else "Connection ended"
-            )
+            log_failure("Local transfer", receiver="Connection ended")
 
     try:
         server = TransferServer((bind, port), Handler)

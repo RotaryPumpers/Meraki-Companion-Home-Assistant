@@ -575,6 +575,8 @@ print('Synthetic trailing tool text')
     monkeypatch.setattr(removal, "APPROVED", {sha})
     rig.tasks.shelf.service_return = fake
     network(rig.tasks, 8097)
+    rig.tasks.backup_port = 0
+    rig.tasks.backup_public_port = lambda: 0
     boot = [1]
 
     def restart():

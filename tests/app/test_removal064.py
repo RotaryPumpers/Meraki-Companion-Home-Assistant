@@ -17,9 +17,9 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from meraki_bridge import removal, setup
+from meraki_bridge import removal
 from meraki_bridge.diagnostics import redact
-from meraki_bridge.recovery import LIMIT, Receiver, verify_archive
+from meraki_bridge.recovery import LIMIT, Receiver, listener, verify_archive
 from meraki_bridge.shell import Stop
 from meraki_bridge.software import Shelf
 from meraki_bridge.store import Recorder
@@ -32,6 +32,7 @@ def machine(output, details="Backup receiver was not reached; received 0 bytes (
     m.stage = lambda: None
     m.clean = False
     m.base = "http://localhost/fiction"
+    m.backup_url = "http://localhost:12345/backup"
     receipt = {"file": "synthetic.tar.gz", "sha256": "synthetic"}
     m.receiver = SimpleNamespace(
         token=secrets.token_hex(32),
@@ -399,12 +400,10 @@ def test_local_backup_http_reader_matches_phone_bounds(tmp_path, fault):
     from urllib.parse import urlsplit
 
     receiver = Receiver(tmp_path)
-    with setup.files(
-        None, None, "127.0.0.1", 0, bind="127.0.0.1", peer="127.0.0.1", receiver=receiver
-    ) as base:
+    with listener(receiver, "127.0.0.1", 0, "127.0.0.1", bind="127.0.0.1") as base:
         url = urlsplit(base)
         version = "HTTP/1.0" if fault == "version" else "HTTP/1.1"
-        header = f"POST {url.path}/backup {version}\r\n"
+        header = f"POST {url.path} {version}\r\n"
         if fault == "duplicate":
             header += "X-RP-Bytes: 1\r\nx-rp-bytes: 1\r\n"
         elif fault == "too-many":

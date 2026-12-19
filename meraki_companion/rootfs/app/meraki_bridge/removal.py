@@ -4,11 +4,12 @@ import hashlib
 import re
 import time
 import uuid
+from contextlib import ExitStack
 
 from . import setup
 from .diagnostics import log_failure, safe_stop, tool_json
 from .library import read, write
-from .recovery import Receiver, verify_archive
+from .recovery import Receiver, listener, verify_archive
 from .shell import Stop
 
 TOOL = "/tmp/rp-service-return-armv7"
@@ -289,6 +290,8 @@ class Machine:
         self.shell.command_timeout = 180
         self.tool = None
         self.lender = None
+        self.backup_url = None
+        self.listeners = ExitStack()
         self.base = None
         self.receiver = None
         try:
@@ -302,11 +305,14 @@ class Machine:
         return self
 
     def __exit__(self, *_):
-        if self.tool:
-            self.tool.close()
-        self.shell.close()
-        if self.lender:
-            self.lender.__exit__(*_)
+        try:
+            if self.tool:
+                self.tool.close()
+        finally:
+            try:
+                self.shell.close()
+            finally:
+                self.listeners.__exit__(*_)
 
     def stamp(self):
         return self.shell.run(
@@ -326,7 +332,13 @@ class Machine:
         mine, port = self.tasks.network()
         if not port:
             raise Stop("Turn on setup port 8097 in the App Configuration")
+        backup_port = self.tasks.backup_public_port()
+        if backup_port is None:
+            raise Stop("Turn on private backup port 8096 in the App Configuration")
         self.receiver = Receiver(self.tasks.removal_store.backups)
+        self.backup_url = self.listeners.enter_context(
+            listener(self.receiver, mine.ip, self.tasks.backup_port, self.host, public=backup_port)
+        )
         self.lender = setup.files(
             None,
             None,
@@ -335,9 +347,8 @@ class Machine:
             public=port,
             peer=self.host,
             removal=self.tasks.shelf.service_return,
-            receiver=self.receiver,
         )
-        self.base = self.lender.__enter__()
+        self.base = self.listeners.enter_context(self.lender)
         self.tool = Tool(self.shell, self.base + "/service-return")
         self.tool.stage()
 
@@ -374,8 +385,8 @@ class Machine:
             out = self.shell.run(
                 TOOL
                 + " --keep-recovery --action backup --backup-url "
-                + self.base
-                + "/backup --backup-pin "
+                + self.backup_url
+                + " --backup-pin "
                 + r.pin
                 + " --backup-token "
                 + r.token

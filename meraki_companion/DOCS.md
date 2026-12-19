@@ -84,3 +84,12 @@ failure and byte counts. The App log now includes redacted tool answers and
 receiver details for failed setup, update and removal. Never share unreviewed
 private logs or backups. No new attempt deletes an older recovery backup;
 verified saved progress resumes, while an invalid receipt stops safely.
+
+
+### Removal backup port in 0.6.5
+
+The private backup receiver now has its own network port, **8096**. Keep setup-file
+port **8097** enabled as before. After updating the local App, check Configuration
+→ Network if either port is disabled. Removal reports a clear message before
+staging if its backup port is unavailable. Keep the existing App data and recovery
+files when updating. Do not uninstall the App as part of this repair.

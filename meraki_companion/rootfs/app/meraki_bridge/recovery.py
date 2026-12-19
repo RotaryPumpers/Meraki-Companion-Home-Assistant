@@ -10,6 +10,9 @@ import secrets
 import socket
 import threading
 import uuid
+from contextlib import contextmanager
+from email.message import Message
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -253,3 +256,78 @@ class BackupCryptoError(Exception):
 
 class BackupArchiveEOF(Stop, EOFError):
     """Phone EOF classification, also usable by receipt verification."""
+
+
+@contextmanager
+def listener(receiver, address, port, peer, bind="0.0.0.0", public=None):
+    """Dedicated Build 145 backup listener. Only the chosen peer and POST /backup."""
+    if not peer:
+        raise Stop("A selected machine is required for the private backup receiver")
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 1200
+
+        def log_message(self, *_):
+            pass
+
+        def log_error(self, format, *args):
+            if "Request timed out" in format:
+                receiver.failed(TimeoutError())
+
+        def handle(self):
+            if self.client_address[0] != peer:
+                return
+            super().handle()
+
+        def parse_request(self):
+            self.command, self.request_version, self.close_connection = "POST", "HTTP/1.1", True
+            self.requestline = self.raw_requestline.decode("ascii", "replace").rstrip("\r\n")
+            try:
+                if len(self.requestline) > 1024 or self.requestline != "POST /backup HTTP/1.1":
+                    raise ValueError("Invalid request")
+                self.path = "/backup"
+                self.headers = Message()
+                count = 0
+                while True:
+                    raw = self.rfile.readline(8194)
+                    if len(raw) == 8194 and not raw.endswith(b"\n"):
+                        raise ValueError("Oversized header")
+                    if not raw or not raw.endswith(b"\n"):
+                        raise EOFError("Incomplete header")
+                    line = raw.replace(b"\r", b"").rstrip(b"\n")
+                    if len(line) > 8192:
+                        raise ValueError("Oversized header")
+                    if not line:
+                        break
+                    count += 1
+                    name, sep, value = line.partition(b":")
+                    if count > 40 or not sep or not name or name.decode("ascii").lower() in self.headers:
+                        raise ValueError("Invalid headers")
+                    self.headers[name.decode("ascii").lower()] = value.decode("ascii").strip()
+                return True
+            except (OSError, ValueError, EOFError) as error:
+                receiver.failed(error)
+                self.send_error(400, "Backup could not be verified")
+                return False
+
+        def do_POST(self):
+            if self.path != "/backup" or self.client_address[0] != peer:
+                self.send_error(404)
+                return
+            receiver.receive(self)
+
+    class BackupServer(ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            log_failure("Private backup", receiver=receiver.failure_details())
+
+    try:
+        server = BackupServer((bind, port), Handler)
+    except OSError:
+        raise Stop("The private backup listener could not start. No machine files were changed") from None
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, args=(0.1,), daemon=True).start()
+    try:
+        yield f"http://{address}:{public or server.server_address[1]}/backup"
+    finally:
+        server.shutdown()
+        server.server_close()

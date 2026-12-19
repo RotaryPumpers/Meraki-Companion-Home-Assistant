@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.5
+
+- Use a dedicated, selected-peer-only encrypted backup listener at exactly /backup, matching Build 145 and the real removal tool.
+- Keep the session-scoped setup-file server separate; map backup port 8096 independently.
+- Validate the bundled ARM tools with QEMU user mode and an isolated fake machine filesystem.
+
+
 ## 0.6.4
 
 - Read service-return JSON with trailing output and retain the phone’s backup action checks.

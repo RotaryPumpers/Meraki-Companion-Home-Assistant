@@ -48,7 +48,7 @@ unusable until it is repaired. Recovery is not guaranteed.
 
    `https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant`
 
-   [Open Add repository in Home Assistant](https://my.home-assistant.io/redirect/supervisor_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FRotaryPumpers%2FMeraki-Companion-Home-Assistant)
+   [Open Add repository in Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FRotaryPumpers%2FMeraki-Companion-Home-Assistant)
 2. Install **Meraki Companion**. The first build can take several minutes.
 3. In the App's **Configuration**, set your time zone. Keep network ports **8096 and 8097**
    enabled for **Set up** and **Remove**. Save, start the App and choose **Open Web UI**.

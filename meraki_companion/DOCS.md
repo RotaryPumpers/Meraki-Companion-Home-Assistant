@@ -4,6 +4,10 @@ See your Meraki live on a tablet, save every shot, keep recipes and look after t
 in Care. Independent community software, not made by or connected with the manufacturer.
 iPhone and iPad owners use it through Home Assistant; Android owners can also use Companion.
 
+## Browser requirement
+
+Viewing the dashboard needs iOS or iPadOS 15.4 or newer (Safari 15.4+), or a current Chrome, Edge or Firefox. Tested on an iPhone 6s with iOS 15.8.
+
 ## Install and first start
 
 Home Assistant OS is required. First machine setup supports a stock **US 120 V Meraki**

@@ -2,6 +2,10 @@
 
 ## 0.6.6
 
+- Viewing the dashboard needs iOS or iPadOS 15.4 or newer (Safari 15.4+), or a current Chrome, Edge or Firefox. Tested on an iPhone 6s with iOS 15.8.
+- Show one plain update message before loading the dashboard on unsupported browsers.
+- Owner verified dashboard, live readings and Care in Safari on iPhone 6s / iOS 15.8.8.
+
 - Restore dashboard loading, Connect, recording and Care on iOS 15 Safari by using AbortController request deadlines instead of AbortSignal.timeout.
 - Keep request deadlines active until response parsing finishes and clear timers on success or failure.
 

@@ -4,7 +4,7 @@
 
 Your Meraki live on a tablet, every shot saved, recipes and Care—all inside Home Assistant.
 
-[Watch the live-shot video](docs/media/live-shot-0.6.2-60fps.mp4) · [Download information for 0.6.5 (beta)](https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant/releases/tag/v0.6.5)
+[Watch the live-shot video](docs/media/live-shot-0.6.2-60fps.mp4) · [Download information for 0.6.6 (beta)](https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant/releases/tag/v0.6.6)
 
 Independent community software. It is not made by, approved by or connected with the manufacturer.
 Works for iPhone and iPad owners through Home Assistant. Android owners can also use the
@@ -34,6 +34,8 @@ Recording only reads the machine. It changes something on the machine only when 
 button that says so, and it never grinds or starts a brew.
 
 ## Requirements
+
+Viewing the dashboard needs iOS or iPadOS 15.4 or newer (Safari 15.4+), or a current Chrome, Edge or Firefox. Tested on an iPhone 6s with iOS 15.8.
 
 - **Home Assistant OS**, on a 64-bit ARM or Intel/AMD system.
 - A **stock US 120 V Meraki**, with **display 1.1.1-70** and **controller 5.1.4** for first setup.

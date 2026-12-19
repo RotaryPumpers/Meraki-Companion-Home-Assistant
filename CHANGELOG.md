@@ -6,7 +6,6 @@
 - Keep the session-scoped setup-file server separate; map backup port 8096 independently.
 - Validate the bundled ARM tools with QEMU user mode and an isolated fake machine filesystem.
 
-
 ## 0.6.4
 
 - Read service-return JSON with trailing output and retain the phone’s backup action checks.
@@ -16,9 +15,9 @@
 
 ## 0.6.3
 
-- Match approved phone Build 145 setup, electrical checks, install warning and bundled offline tools.
+- Match approved phone Beta 6.0 (Build 145) setup, electrical checks, install warning and bundled offline tools.
 - Keep verified backups and resumable, boot-gated service-return removal in App data.
-- Match update result checks and show the applied recipe on Record until settings change.
+- Match update result checks and show the applied recipe as On the machine on Record until settings change.
 
 ## 0.6.2
 

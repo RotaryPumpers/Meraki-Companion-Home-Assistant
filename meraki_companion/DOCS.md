@@ -1,13 +1,45 @@
 # Meraki Companion
 
-## First start
+See your Meraki live on a tablet, save every shot, keep recipes and look after the machine
+in Care. Independent community software, not made by or connected with the manufacturer.
+iPhone and iPad owners use it through Home Assistant; Android owners can also use Companion.
 
-1. In Configuration set your time zone, for example `America/New_York`.
-2. Save, start the App and choose Open Web UI.
-3. In Settings press **Find it for me**, then **Pair with this machine**. Disconnect Companion
-   on your phone first. The phone stays paired.
+## Install and first start
 
-You can also use a screenshot of the code the Mac setup shows for Pair phone.
+Home Assistant OS is required. First machine setup supports a stock **US 120 V Meraki**
+with **display 1.1.1-70** and **controller 5.1.4**, on the same home network.
+
+1. In Home Assistant's App store → menu → Repositories, add
+   `https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant`.
+2. Install **Meraki Companion**. The first build can take several minutes.
+3. In Configuration set your time zone. Keep network ports **8096 and 8097** enabled
+   for Set up and Remove. Save, start the App and choose **Open Web UI**.
+4. Open **Settings**. For a stock machine choose **Set up your Meraki**. Read and accept
+   **Before you install**. The App checks the machine, saves a backup, installs Companion
+   on the machine and pairs Home Assistant automatically. No phone or computer is needed
+   for machine setup once Home Assistant is running.
+5. If Companion is already installed on the machine, choose **Find it for me**, then
+   **Pair with this machine**. Disconnect recording on the phone first. Your phone stays paired.
+
+[Watch Set up from Home Assistant](https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant/blob/main/docs/media/HA-Set-up-from-Home-Assistant.mp4)
+
+## Before you install
+
+Companion is independent community software. It is not made, approved or supported by MerakiTech.
+
+Installing changes how your machine's display starts. It does not change the controller firmware.
+
+• Something can go wrong. The display may not start, and in the worst case the machine may not work until it is repaired ("bricked").
+• It may affect your warranty or service from the seller or manufacturer.
+• It is only for a US 120 V machine with display 1.1.1-70 and controller 5.1.4. Setup checks this and stops on any other machine.
+• Keep the machine on and idle, and keep Companion open, until setup finishes.
+
+A backup of the original startup is saved before anything changes, and Remove Companion puts it back. Recovery is not guaranteed.
+
+You install at your own risk.
+
+**Your pairing code is a key to your machine. Never post it or a screenshot of it.**
+Never share private pairing files, tokens, machine identity or recovery backups.
 
 ## Putting a recipe on the machine
 
@@ -20,36 +52,23 @@ A changed machine setting or another applied recipe brings back **Put on machine
 If it stops halfway, the App says what was set. **Ask the machine** only asks what happened.
 Look at the machine, then press **I checked the machine** before you try again.
 
-## Machine software
+## Machine software and removal
 
-**Check for updates** shows the installed version. An update that does not pass the machine's own
-checks is undone by the machine. **Remove Companion from the machine** puts stock startup back.
-Your shots, recipes and Care stay in the App.
+**Check for updates** shows the installed version. An update that does not pass the machine's
+own checks is undone by the machine. In the same Settings page, **Remove Companion from the machine**
+returns the machine to stock. [Watch removal](https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant/blob/main/docs/media/HA-Remove-from-Home-Assistant.mp4).
 
-## Set up your Meraki
+Removal saves and verifies a private recovery backup first, restores stock startup, waits
+for your first manual machine restart, removes verified inactive files, waits for your
+second manual restart and checks stock. Your shots, recipes and Care stay in the App.
+Leave recovery on the machine for an easier reinstall, or choose complete machine cleanup.
+Progress is kept privately; reopen Remove Companion to resume after an interrupted connection.
+No power or serial commands are used. Keep ports **8096 and 8097** enabled in Configuration.
 
-For a stock US 120 V machine with display version 1.1.1-70 and controller version 5.1.4. The App
-saves a backup of the stock startup, checks that the machine is idle, then installs. If a step
-does not check out before Companion starts, stock startup is put back and nothing is retried.
-The exact Build 145 installer, machine package and service-return utility are bundled and
-SHA-256 pinned. Setup needs no internet. Ten idle samples must agree on controller V5.1.4,
-factory 120 V and 60 Hz; all voltage readings must fall in 85–135 V. The warning is the
-same as the phone and Install remains off until its risk box is ticked.
-
-The verified startup backup is `/data/shots/stock-startup-backup.sh`. Private full removal
-backups are in `/data/shots/machine-recovery/`. These are App data, retained through
-updates and restarts; include the App in Home Assistant backups and keep them private.
-Do not uninstall the App or delete its data if you need the backups.
-
-Removal uses the same pinned service-return tool as Build 145. It saves and verifies a
-private recovery backup, selects stock startup, waits for your first manual restart,
-removes only verified inactive files, waits for your second manual restart, then checks
-stock. No power or serial commands are used. Leave the keep-recovery option on for an
-easy reinstall, or choose complete machine cleanup. Progress is stored privately in
-`/data/shots/removal-progress.json`; reopen Remove Companion to resume after a restart
-or a lost connection. It will not skip either boot check or repeat an install.
-
-Port 8097 must be on in the App's Configuration, which it is unless you changed it.
+The verified startup backup is `/data/shots/stock-startup-backup.sh`. Full removal backups
+are in `/data/shots/machine-recovery/`, with progress in `/data/shots/removal-progress.json`.
+App updates and restarts keep these files. Include the App in Home Assistant backups and
+keep those backups private. Do not uninstall the App or delete its data while you need them.
 
 ## Recording
 
@@ -77,19 +96,9 @@ Restore a backup in that case.
 `machine_address` and `pairing_json` in Configuration can be filled in by hand instead.
 Filled-in values win, and pairing from the dashboard is then turned off.
 
-## When removal stops (0.6.4)
+## When removal stops
 
-The dashboard shows the service-return stop reason or the receiver's transfer
-failure and byte counts. The App log now includes redacted tool answers and
-receiver details for failed setup, update and removal. Never share unreviewed
-private logs or backups. No new attempt deletes an older recovery backup;
-verified saved progress resumes, while an invalid receipt stops safely.
-
-
-### Removal backup port in 0.6.5
-
-The private backup receiver now has its own network port, **8096**. Keep setup-file
-port **8097** enabled as before. After updating the local App, check Configuration
-→ Network if either port is disabled. Removal reports a clear message before
-staging if its backup port is unavailable. Keep the existing App data and recovery
-files when updating. Do not uninstall the App as part of this repair.
+The dashboard shows the stop reason or the receiver's transfer failure and byte counts.
+The App log includes redacted tool answers for failed setup, update and removal. Never share
+unreviewed private logs or backups. A new attempt keeps older recovery backups; verified
+progress resumes, while an invalid receipt stops safely.

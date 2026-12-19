@@ -6,8 +6,8 @@ Your pairing code or its screenshot, pairing file, API token, Home Assistant bac
 raw shot files, serial number, IP address or MAC address. A pairing code lets anyone on
 your network read from your machine.
 
-If one of these got out, report it privately through the repository owner's GitHub
-contact, not in a public issue.
+If one of these got out, use **Security → Report a vulnerability** in this repository,
+not a public issue.
 
 ## How it protects you
 
@@ -20,6 +20,9 @@ contact, not in a public issue.
   needs the exact installer it was tested with. The machine checks the signature again.
 - During first setup, port 8097 lends those files to the machine at a random address. Nothing
   listens there at other times, and you can switch it off in the App's Configuration.
+- During removal, port 8096 accepts only the selected machine and only the encrypted, authenticated
+  backup transfer at `/backup`. Nothing listens there outside a removal session. Keep ports 8096
+  and 8097 off the public Internet.
 - The App asks Home Assistant for its own network address. It uses no other Home Assistant
   access.
 - The dashboard is reachable only through Home Assistant's own sign-in.

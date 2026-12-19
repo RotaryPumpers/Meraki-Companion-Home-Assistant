@@ -1,12 +1,17 @@
 # Meraki Companion for Home Assistant
 
-See your Meraki espresso machine live on a tablet, keep every shot, and look
-after the machine, all inside Home Assistant on your own network.
+[![A real shot in Meraki Companion for Home Assistant](docs/media/live-shot-0.6.2.gif)](docs/media/live-shot-0.6.2-60fps.mp4)
 
-This is independent community software. It is not made by, approved by or
-connected with the machine's manufacturer.
+Your Meraki live on a tablet, every shot saved, recipes and Care—all inside Home Assistant.
 
-![Live view while a shot pours](docs/live-view.png)
+[Watch the live-shot video](docs/media/live-shot-0.6.2-60fps.mp4) · [Download information for 0.6.5 (beta)](https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant/releases/tag/v0.6.5)
+
+Independent community software. It is not made by, approved by or connected with the manufacturer.
+Works for iPhone and iPad owners through Home Assistant. Android owners can also use the
+[Companion app](https://github.com/RotaryPumpers/Meraki-Companion).
+
+The hero clip is Jeff's real shot, published with permission. Slow sections are sped up;
+the on-screen label shows the playback speed. Setup and removal videos also show the owner-tested workflow.
 
 ## What you get
 
@@ -28,37 +33,67 @@ connected with the machine's manufacturer.
 Recording only reads the machine. It changes something on the machine only when you press a
 button that says so, and it never grinds or starts a brew.
 
-| Recipes | Care |
-| --- | --- |
-| ![Recipes](docs/recipes.png) | ![Care](docs/care.png) |
+## Requirements
 
-Pictures show made-up data.
+- **Home Assistant OS**, on a 64-bit ARM or Intel/AMD system.
+- A **stock US 120 V Meraki**, with **display 1.1.1-70** and **controller 5.1.4** for first setup.
+- Home Assistant, your tablet or phone, and the Meraki on the same trusted home network.
 
-## Before you start
+Read [Before you install](#before-you-install). A failed installation can leave the machine
+unusable until it is repaired. Recovery is not guaranteed.
 
-- Home Assistant OS on a 64-bit ARM or Intel/AMD system.
-- A Meraki with [Meraki Companion](https://github.com/RotaryPumpers/Meraki-Companion) on it
-  (display version 1.1.1-69 or 1.1.1-70), or a stock US 120 V machine with display 1.1.1-70
-  and controller version 5.1.4, which you can set up from here.
-- Home Assistant and the machine on the same home network.
+## Install
 
-**One connection at a time.** The machine talks to one listener, so your phone and
-Home Assistant take turns. Start recording listens for one shot and lets go again.
-Stay connected keeps listening until you turn it off, and your phone can't connect
-during that time.
+1. In Home Assistant's **App store**, open the menu → **Repositories** and add:
 
-## Install the App
+   `https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant`
 
-1. In Home Assistant open Settings, Apps, Install app. In the menu, choose
-   Repositories and add `https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant`
-2. Install **Meraki Companion**. The first install builds on your system and can take
-   several minutes.
-3. In Configuration set your time zone, for example `America/New_York`. Save and start.
-4. Choose Open Web UI. In Settings, press **Find it for me**, then **Pair with this machine**.
-   Your phone stays paired. If the machine is still stock, use **Set up your Meraki** below it.
+   [Open Add repository in Home Assistant](https://my.home-assistant.io/redirect/supervisor_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FRotaryPumpers%2FMeraki-Companion-Home-Assistant)
+2. Install **Meraki Companion**. The first build can take several minutes.
+3. In the App's **Configuration**, set your time zone. Keep network ports **8096 and 8097**
+   enabled for **Set up** and **Remove**. Save, start the App and choose **Open Web UI**.
+4. Open **Settings**. For a stock machine, choose **Set up your Meraki**. The App checks
+   compatibility, shows **Before you install**, saves the startup backup, installs Companion
+   on the machine and pairs Home Assistant automatically. **No phone or computer is needed
+   for machine setup once Home Assistant is running.**
+5. If Companion is already on the machine, choose **Find it for me**, then **Pair with this machine**.
+   The Android phone stays paired too.
 
-To bring in your phone's data: in Companion tap the gear, Backup & restore, Back up
-everything. Then choose that file in the App's Settings.
+[Watch Set up from Home Assistant](https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant/blob/main/docs/media/HA-Set-up-from-Home-Assistant.mp4)
+
+### Remove Companion from the machine
+
+In the same **Settings** page, choose **Remove Companion from the machine**.
+It saves a verified private recovery backup, restores stock startup, asks for two manual
+machine restarts and checks that the machine is back to stock. Your Home Assistant shots,
+recipes and backups stay in the App. [Watch removal](https://github.com/RotaryPumpers/Meraki-Companion-Home-Assistant/blob/main/docs/media/HA-Remove-from-Home-Assistant.mp4).
+
+### One device records at a time
+
+**Start recording** listens for one shot and then lets go. **Stay connected** keeps listening
+and records each shot. Turn off **Stay connected** in Home Assistant before using Companion
+on the phone; disconnect the phone before recording in Home Assistant.
+
+To bring in the phone's data: in Companion open **gear → Backup & restore → Back up everything**,
+then choose that file in the Home Assistant App's **Settings**.
+
+## Before you install
+
+Companion is independent community software. It is not made, approved or supported by MerakiTech.
+
+Installing changes how your machine's display starts. It does not change the controller firmware.
+
+• Something can go wrong. The display may not start, and in the worst case the machine may not work until it is repaired ("bricked").
+• It may affect your warranty or service from the seller or manufacturer.
+• It is only for a US 120 V machine with display 1.1.1-70 and controller 5.1.4. Setup checks this and stops on any other machine.
+• Keep the machine on and idle, and keep Companion open, until setup finishes.
+
+A backup of the original startup is saved before anything changes, and Remove Companion puts it back. Recovery is not guaranteed.
+
+You install at your own risk.
+
+**Your pairing code is a key to your machine. Never post it or a screenshot of it.**
+Keep pairing files, tokens, private backups and machine identity out of issues and shared media.
 
 ## Add the sensors (optional)
 
@@ -109,13 +144,8 @@ to the App. Tests use a pretend machine (`tests/app/machine.py`) and never a rea
 
 Licensed under MPL-2.0. See [NOTICE](NOTICE) for where the code comes from.
 
-## Private 0.6.3 setup parity
 
-Setup, update confirmation and resumable removal follow the approved phone Beta 6.0
-Build 145 source. Only its three pinned files are bundled; no Build 146 content is used.
-See [App instructions](meraki_companion/DOCS.md) and the bundled SHA256.json manifest.
-The 85–135 V compatibility window is the approved Build 145 source's check, not a
-mains calibration. Setup does not change controller firmware.
-
-Run synthetic parity cases with `pytest -q -s tests/app/test_build145.py`.
-All simulator machines and readings are invented. Do not run tests against a real machine.
+Setup and removal match the tested Companion phone Beta 6.0, Build 145. See the
+[setup parity notes](docs/build145-parity.md) and [0.6.5 removal validation](docs/removal-0.6.5.md).
+The voltage compatibility window is a controller boot-check range, not a mains calibration.
+All simulator machines and readings are invented. Never run tests against a real machine.

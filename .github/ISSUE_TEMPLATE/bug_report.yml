@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: "Don't post your pairing code, tokens, serial number, IP or MAC address."
+      value: "Never post pairing codes or screenshots of them, tokens, serial numbers, IP or MAC addresses, raw recordings or private backups."
   - type: input
     id: version
     attributes:

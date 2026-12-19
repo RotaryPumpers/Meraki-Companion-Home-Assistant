@@ -1,6 +1,6 @@
 """The machine's own setup connection. Used for pairing and first setup, never for recording.
 
-No login is attempted, and nothing that is sent or received is ever logged."""
+No login is attempted. Failed answers reach logs only after task-level redaction."""
 
 import re
 import secrets
@@ -17,7 +17,8 @@ class Stop(Exception):
 
 
 class Shell:
-    def __init__(self, host, port=PORT, timeout=1500):
+    def __init__(self, host, port=PORT, timeout=1500, observer=None):
+        self.observer, self.last_output = observer, ""
         self.command_timeout = timeout
         try:
             self.socket = socket.create_connection((host, port), timeout=5)
@@ -74,7 +75,11 @@ class Shell:
         self.deadline = time.monotonic() + timeout
         text = bytearray()
         while len(text) < LIMIT:
-            c = self.byte()
+            try:
+                c = self.byte()
+            except (OSError, Stop):
+                self.last_output = text.decode("utf-8", "replace")
+                raise
             if c == 255:
                 text += self.negotiate()
                 continue
@@ -100,11 +105,16 @@ class Shell:
             raise ValueError("Invalid command")
         tag = f"RP_SETUP_{secrets.token_hex(12)}"
         wire = f"{{ printf '\\n%s\\n' '{tag}_BEGIN';\n{body}\nprintf '\\n%s\\n' '{tag}_END';\n}}\r\n"
-        self.socket.sendall(wire.encode("ascii"))
+        self.last_output = ""
         try:
-            return self.read_until(
+            self.socket.sendall(wire.encode("ascii"))
+            self.last_output = self.read_until(
                 f"{tag}_BEGIN".encode(), f"{tag}_END".encode(), timeout or self.command_timeout
             )
         except (OSError, Stop):
             self.close()
             raise
+        finally:
+            if self.observer:
+                self.observer(self.last_output)
+        return self.last_output

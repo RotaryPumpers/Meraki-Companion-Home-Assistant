@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 
 from . import control, install_warning, removal, setup
 from .control import Control, Unconfirmed
+from .diagnostics import log_failure, redact
 from .library import read, write, write_bytes
 from .protocol import check_link, pinned, private_ipv4, read_answer
 from .shell import PORT as SHELL_PORT
@@ -85,6 +86,7 @@ class Tasks:
         elif self.change and not self.change.get("text"):
             self.note(text=self.stopped("The App restarted in the middle of it"))
         self.backup = recorder.directory / "stock-startup-backup.sh"
+        self.tool_outputs = []
         self.software = {}
         self.compatibility = None
         self.removal_store = removal.Store(recorder.directory)
@@ -105,7 +107,7 @@ class Tasks:
                 title=install_warning.TITLE, text=install_warning.TEXT, accept=install_warning.ACCEPT
             ),
             removal_pending=self.removal_store.file.exists(),
-            removal_clean=(read(self.removal_store.file, {}) or {}).get("clean", False),
+            removal_clean=self.removal_mode(),
             software=dict(
                 self.software,
                 package=self.shelf.version,
@@ -116,12 +118,20 @@ class Tasks:
             ),
         )
 
+    def removal_mode(self):
+        try:
+            state = read(self.removal_store.file, {})
+            return isinstance(state, dict) and state.get("clean") is True
+        except (OSError, ValueError):
+            return False  # Keep the dashboard usable; Remove reports the receipt error.
+
     # Running one task --------------------------------------------------------
 
     def begin(self, kind, action, text="Starting", recording=False):
         with self.lock:
             if self.job and self.job["running"]:
                 raise ValueError("The machine is busy with another task")
+            self.tool_outputs = []
             self.job = dict(kind=kind, text=text, running=True, ok=None, part=None, found=None)
             self.worker = threading.Thread(target=self.run, args=(action, recording), daemon=True)
             self.worker.start()
@@ -139,11 +149,27 @@ class Tasks:
                     text = action()
             ok = True
         except (Stop, Unconfirmed, OSError, ValueError) as error:
-            text = reason(error)
+            text = redact(reason(error), self.recorder.auth.values())
+            self.report_failure(error)
         except Exception as error:  # A task must always end, or no other could start.
-            LOGGER.warning("Task %s: %s", self.job["kind"], type(error).__name__)
+            self.report_failure(error)
         finally:
             self.job = dict(self.job, running=False, ok=ok, text=text, part=None)
+
+    def capture_output(self, output):
+        self.tool_outputs.append(redact(output, self.recorder.auth.values()))
+        self.tool_outputs = self.tool_outputs[-16:]
+
+    def report_failure(self, error):
+        if self.job["kind"] in ("install", "check", "update", "remove"):
+            log_failure(
+                self.job["kind"],
+                "\n".join(self.tool_outputs),
+                str(error),
+                secrets=self.recorder.auth.values(),
+            )
+        else:
+            LOGGER.warning("Task %s: %s", self.job["kind"], type(error).__name__)
 
     def clear(self):
         with self.lock:
@@ -174,7 +200,7 @@ class Tasks:
             raise Stop("Connect to the same home network as the Meraki")
 
     def open_shell(self, host):
-        return Shell(host, self.shell_port)
+        return Shell(host, self.shell_port, observer=self.capture_output)
 
     def find(self, _=None):
         self.begin("find", self.scan, "Looking on your network", recording=True)
@@ -243,7 +269,8 @@ class Tasks:
                         done += len(data)
                         sent(done / total)
             with link.makefile("rb") as stream:
-                return read_answer(stream)
+                answer = read_answer(stream, capture=self.capture_output)
+                return answer
 
     def status(self):
         answer = self.ask("status")
@@ -356,7 +383,16 @@ class Tasks:
             raise Stop(why)
 
     def remove(self, data):
-        pending = self.removal_store.load()
+        try:
+            pending = self.removal_store.load()
+        except (OSError, ValueError, KeyError, TypeError, Stop) as error:
+            message = (
+                str(error)
+                if isinstance(error, Stop)
+                else "Saved removal progress could not be verified. Keep your backups; no files were changed"
+            )
+            log_failure("Remove progress", receiver=message)
+            raise ValueError(message) from None
         if not pending:
             self.paired()
         self.remove_host = pending["host"] if pending else self.recorder.host

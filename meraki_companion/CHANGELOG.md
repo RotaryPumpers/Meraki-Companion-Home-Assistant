@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.4
+
+- Read service-return JSON with trailing output and retain the phone’s backup action checks.
+- Show receiver failure reasons and exact transfer byte counts; log failures with credentials and addresses removed.
+- Match Build 145 backup headers, timeouts, encryption framing and literal tar/manifest rules.
+- Retain verified progress for resume and leave orphan backups safely separate.
+
 ## 0.6.3
 
 - Match approved phone Build 145 setup, electrical checks, install warning and bundled offline tools.

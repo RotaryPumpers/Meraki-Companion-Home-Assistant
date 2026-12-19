@@ -1,12 +1,12 @@
 """Build 145 service-return staging and resumable two-boot removal."""
 
 import hashlib
-import json
 import re
 import time
 import uuid
 
 from . import setup
+from .diagnostics import log_failure, safe_stop, tool_json
 from .library import read, write
 from .recovery import Receiver, verify_archive
 from .shell import Stop
@@ -48,9 +48,18 @@ class Store:
         self.file, self.backups = directory / "removal-progress.json", directory / "machine-recovery"
 
     def load(self):
-        state = read(self.file, None)
-        if state:
+        try:
+            state = read(self.file, None)
+        except (ValueError, OSError):
+            raise Stop(
+                "Saved removal progress could not be read. Keep your backups; no files were changed"
+            ) from None
+        if state is not None:
+            if not isinstance(state, dict) or not isinstance(state.get("backup"), dict):
+                raise Stop("Saved removal progress is invalid. Keep your backups; no files were changed")
             receipt = state["backup"]
+            if not isinstance(receipt.get("file"), str) or not isinstance(receipt.get("sha256"), str):
+                raise Stop("Saved backup receipt is invalid")
             if not re.fullmatch(r"removal-[0-9a-f-]{36}\.tar\.gz", receipt["file"]):
                 raise Stop("Saved backup receipt is invalid")
             path = self.backups / receipt["file"]
@@ -337,37 +346,59 @@ class Machine:
             raise ValueError("Invalid removal action")
         self.stage()
         retention = " --keep-recovery" if not self.clean or action == "clear-abandoned" else ""
-        out = self.shell.run(
-            TOOL
-            + retention
-            + " --action "
-            + action
-            + (" --remove-tool" if action == "verify" else "")
-            + " 2>&1"
-        )
+        out = ""
         try:
-            return json.loads(out.splitlines()[-1])
-        except (ValueError, IndexError):
-            raise Stop("No verified result from the removal utility") from None
+            out = self.shell.run(
+                TOOL
+                + retention
+                + " --action "
+                + action
+                + (" --remove-tool" if action == "verify" else "")
+                + " 2>&1"
+            )
+            if "RP_SERVICE_RETURN_STOP " in out:
+                raise Stop(safe_stop(out))
+            return tool_json(out)
+        except (ValueError, OSError, Stop):
+            log_failure(
+                "Remove " + action,
+                out or getattr(self.shell, "last_output", ""),
+                self.receiver.failure_details() if self.receiver else "",
+            )
+            raise Stop(safe_stop(out)) from None
 
     def backup(self):
         self.stage()
-        r = self.receiver
-        out = self.shell.run(
-            TOOL
-            + " --keep-recovery --action backup --backup-url "
-            + self.base
-            + "/backup --backup-pin "
-            + r.pin
-            + " --backup-token "
-            + r.token
-            + " --backup-key "
-            + r.public
-            + " 2>&1"
-        )
+        r, out = self.receiver, ""
         try:
-            answer = json.loads(out.splitlines()[-1])
-        except (ValueError, IndexError):
-            raise Stop("Backup was not verified") from None
-        checked(answer, "backup")
-        return r.verified(out)
+            out = self.shell.run(
+                TOOL
+                + " --keep-recovery --action backup --backup-url "
+                + self.base
+                + "/backup --backup-pin "
+                + r.pin
+                + " --backup-token "
+                + r.token
+                + " --backup-key "
+                + r.public
+                + " 2>&1"
+            )
+            if "RP_SERVICE_RETURN_STOP " in out:
+                raise Stop("Machine backup stopped: " + safe_stop(out))
+            try:
+                answer = tool_json(out)
+                if answer.get("status") != "verified" or answer.get("action") != "backup":
+                    raise ValueError("No verified backup action")
+            except ValueError:
+                raise Stop(r.failure_details() + " " + safe_stop(out)) from None
+            return r.verified(out)
+        except (ValueError, OSError, Stop) as error:
+            log_failure(
+                "Remove backup",
+                out or getattr(self.shell, "last_output", ""),
+                r.failure_details(),
+                secrets=(r.token, r.pin, r.public),
+            )
+            if isinstance(error, Stop):
+                raise
+            raise Stop(r.failure_details()) from None

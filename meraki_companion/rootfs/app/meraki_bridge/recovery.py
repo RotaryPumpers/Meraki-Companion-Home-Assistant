@@ -1,85 +1,111 @@
 """Build 145's authenticated, encrypted private recovery transfer. Never logs secrets."""
 
 import base64
+import gzip
 import hashlib
 import hmac
 import json
+import os
 import secrets
-import tarfile
+import socket
+import threading
 import uuid
 from pathlib import Path
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .diagnostics import log_failure
 from .shell import Stop
 
 LIMIT = 96 * 1024 * 1024
 
 
-def verify_archive(path):
-    """Verify the manifest and every member; never extract recovery material."""
-    try:
-        with tarfile.open(path, "r|gz") as archive:
-            entries = iter(archive)
-            first = next(entries, None)
-            if (
-                first is None
-                or first.name != "recovery-manifest.json"
-                or not first.isfile()
-                or first.size > 2 * 1024 * 1024
-            ):
-                raise ValueError
-            manifest = json.load(archive.extractfile(first))
-            if manifest["schema"] != 1:
-                raise ValueError
-            expected = {f["Path"]: f for f in manifest["files"]}
-            if len(expected) != len(manifest["files"]) or len(expected) > 4999:
-                raise ValueError
-            seen, total = {first.name}, first.size
-            for member in entries:
-                name = member.name.rstrip("/")
-                total += member.size
-                if (
-                    len(seen) >= 5000
-                    or name.startswith("/")
-                    or ".." in name
-                    or name in seen
-                    or total > LIMIT
-                    or member.size > LIMIT
-                ):
-                    raise ValueError
-                seen.add(name)
-                row = expected.pop(name)
-                if row["Kind"] == "file":
-                    if (
-                        not member.isfile()
-                        or member.size != row["Size"]
-                        or hashlib.file_digest(archive.extractfile(member), "sha256").hexdigest()
-                        != row["SHA"]
-                    ):
-                        raise ValueError
-                elif row["Kind"] == "dir":
-                    if not member.isdir() or member.size:
-                        raise ValueError
-                elif row["Kind"] == "link":
-                    if not member.issym() or member.size or member.linkname != row["Target"]:
-                        raise ValueError
-                else:
-                    raise ValueError
-            if expected:
-                raise ValueError
-        # Consume the entire gzip stream so its CRC/trailer is checked too.
-        import gzip
+def exact(source, count):
+    data = bytearray()
+    while len(data) < count:
+        block = source.read(count - len(data))
+        if not block:
+            raise EOFError("Incomplete backup")
+        data.extend(block)
+    return bytes(data)
 
+
+def tar_string(header, offset, size):
+    return header[offset : offset + size].split(b"\0", 1)[0].decode("utf-8", "replace")
+
+
+def tar_number(header, offset, size):
+    value = tar_string(header, offset, size).strip()
+    if value and not __import__("re").fullmatch(r"[+-]?[0-7]+", value):
+        raise ValueError("Invalid tar number")
+    return int(value, 8) if value else 0
+
+
+def verify_archive(path):
+    """Literal Build 145 tar rules; verify entries and gzip CRC without extracting."""
+    try:
         with gzip.open(path, "rb") as source:
-            size = 0
-            while block := source.read(65536):
-                size += len(block)
-                if size > LIMIT + 6_000_000:
-                    raise ValueError
-    except (ValueError, KeyError, TypeError, OSError, tarfile.TarError):
+            expected, seen, total = None, set(), 0
+            while True:
+                header = exact(source, 512)
+                if not any(header):
+                    break
+                if sum(header[:148]) + 8 * 32 + sum(header[156:]) != tar_number(header, 148, 8):
+                    raise ValueError("Invalid tar checksum")
+                name, prefix = tar_string(header, 0, 100), tar_string(header, 345, 155)
+                if prefix:
+                    name = prefix + "/" + name
+                name = name.rstrip("/")
+                if name.startswith("/") or ".." in name or name in seen or len(seen) >= 5000:
+                    raise ValueError("Invalid backup path")
+                seen.add(name)
+                size, kind = tar_number(header, 124, 12), header[156]
+                total += size
+                if size < 0 or size > LIMIT or total > LIMIT:
+                    raise ValueError("Invalid backup size")
+                if expected is None:
+                    if name != "recovery-manifest.json" or size > 2 * 1024 * 1024 or kind not in (0, 48):
+                        raise ValueError("Missing backup manifest")
+                    manifest = json.loads(exact(source, size).decode("utf-8", "replace"))
+                    if manifest["schema"] != 1:
+                        raise ValueError("Invalid backup manifest")
+                    expected = {}
+                    for row in manifest["files"]:
+                        if row["Path"] in expected:
+                            raise ValueError("Duplicate manifest entry")
+                        expected[row["Path"]] = row
+                else:
+                    row = expected.pop(name)
+                    if row["Kind"] == "file":
+                        if kind not in (0, 48) or size != row["Size"]:
+                            raise ValueError("Backup file size mismatch")
+                        digest = hashlib.sha256()
+                        left = size
+                        while left:
+                            block = exact(source, min(32768, left))
+                            digest.update(block)
+                            left -= len(block)
+                        if digest.hexdigest() != row["SHA"]:
+                            raise ValueError("Backup checksum mismatch")
+                    elif row["Kind"] == "dir":
+                        if kind != 53 or size:
+                            raise ValueError("Invalid directory")
+                    elif row["Kind"] == "link":
+                        if kind != 50 or size or tar_string(header, 157, 100) != row["Target"]:
+                            raise ValueError("Invalid link")
+                    else:
+                        raise ValueError("Invalid entry kind")
+                exact(source, (512 - size % 512) % 512)
+            if expected is None or expected:
+                raise ValueError("Incomplete backup")
+            while source.read(8192):
+                pass  # Consume the gzip trailer/CRC exactly as the phone does.
+    except EOFError:
+        raise BackupArchiveEOF("Private recovery backup could not be verified") from None
+    except (ValueError, KeyError, TypeError, OSError):
         raise Stop("Private recovery backup could not be verified") from None
 
 
@@ -95,50 +121,91 @@ class Receiver:
         self.pin, self.token = hashlib.sha256(der).hexdigest(), secrets.token_hex(32)
         self.path = self.directory / f"removal-{uuid.uuid4()}.tar.gz"
         self.sha = None
+        self.failure = "Backup receiver was not reached; received 0 bytes (total unknown)."
+        self.received, self.expected = 0, None
+        self.done = threading.Event()
+        self.lock = threading.Lock()
+        self.success = False
+
+    def failure_details(self):
+        return self.failure
+
+    def failed(self, error, authenticated=False):
+        if isinstance(error, EOFError):
+            reason = "transfer ended early"
+        elif isinstance(error, (TimeoutError, socket.timeout)):
+            reason = "transfer timed out"
+        elif isinstance(error, (InvalidTag, BackupCryptoError)):
+            reason = "authentication or decryption failed"
+        else:
+            reason = "could not be verified"
+        expected = "unknown" if self.expected is None else str(self.expected)
+        self.failure = f"Backup {reason}; received {self.received} of {expected} bytes."
+        if authenticated:
+            self.done.set()
+        log_failure("Backup receiver", receiver=self.failure, secrets=(self.token, self.pin, self.public))
 
     def receive(self, request):
-        partial = self.path.with_suffix(".partial")
+        with self.lock:
+            self._receive(request)
+
+    def _receive(self, request):
+        partial = self.path.with_name(self.path.name + ".partial")
+        authenticated = False
+        self.received, self.expected = 0, None
         try:
+            request.connection.settimeout(1200)
             if (
-                self.sha
-                or request.headers.get("Transfer-Encoding")
+                self.done.is_set()
                 or len(request.headers) > 40
                 or any(len(request.headers.get_all(k)) != 1 for k in request.headers)
             ):
-                raise ValueError
+                raise ValueError("Invalid headers")
+            if any(len(k) + len(v) + 2 > 8192 for k, v in request.headers.items()):
+                raise ValueError("Oversized backup header")
+            if request.headers.get("Transfer-Encoding") is not None:
+                raise ValueError("Invalid size")
             n = int(request.headers.get("X-RP-Bytes", "0"))
             wrapped = request.headers.get("X-RP-Key", "")
             if not 1 <= n <= LIMIT or len(wrapped) > 1024:
-                raise ValueError
+                raise ValueError("Invalid size")
             auth = hmac.new(
                 bytes.fromhex(self.token), f"rp-backup-v1\n{wrapped}\n{n}".encode("ascii"), hashlib.sha256
             ).hexdigest()
             if not hmac.compare_digest(auth, request.headers.get("X-RP-Auth", "")):
-                raise ValueError
-            if int(request.headers.get("Content-Length", "0")) != n + ((n + 32767) // 32768) * 16:
-                raise ValueError
-            aes = self.key.decrypt(
-                base64.b64decode(wrapped, validate=True),
-                padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
-            )
+                raise ValueError("Invalid authorization")
+            authenticated = True
+            self.expected = n + ((n + 32767) // 32768) * 16
+            if str(self.expected) != request.headers.get("Content-Length"):
+                raise ValueError("Invalid transfer length")
+            wrapped_key = base64.b64decode(wrapped, validate=True)
+            try:
+                aes = self.key.decrypt(
+                    wrapped_key,
+                    padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
+                )
+            except ValueError:
+                raise BackupCryptoError from None
             if len(aes) != 32:
-                raise ValueError
-            request.connection.settimeout(1200)
+                raise ValueError("Invalid key")
             left, index = n, 0
-            with open(partial, "xb") as target:
+            with open(partial, "wb") as target:
                 partial.chmod(0o600)
                 while left:
                     count = min(32768, left)
-                    encrypted = request.rfile.read(count + 16)
-                    if len(encrypted) != count + 16:
-                        raise ValueError
-                    data = AESGCM(aes).decrypt(index.to_bytes(12, "big"), encrypted, None)
+                    encrypted = bytearray()
+                    while len(encrypted) < count + 16:
+                        block = request.rfile.read(count + 16 - len(encrypted))
+                        if not block:
+                            raise EOFError("Incomplete backup")
+                        self.received += len(block)
+                        encrypted.extend(block)
+                    nonce = b"\0" * 4 + index.to_bytes(8, "big")
+                    data = AESGCM(aes).decrypt(nonce, bytes(encrypted), None)
                     target.write(data)
                     left -= len(data)
                     index += 1
                 target.flush()
-                import os
-
                 os.fsync(target.fileno())
             verify_archive(partial)
             partial.replace(self.path)
@@ -151,15 +218,38 @@ class Receiver:
             request.end_headers()
             request.wfile.write(body)
             request.wfile.flush()
+            try:
+                request.connection.settimeout(5)
+                if hasattr(request.connection, "recv"):
+                    while request.connection.recv(1024):
+                        pass
+            except OSError:
+                pass
             request.close_connection = True
-        except Exception:
+            self.success = True
+            self.done.set()
+        except Exception as error:
+            self.failed(error, authenticated)
+            try:
+                request.send_error(400, "Backup could not be verified")
+            except OSError:
+                pass
+        finally:
             partial.unlink(missing_ok=True)
-            request.send_error(400, "Backup could not be verified")
 
     def verified(self, output):
-        if (
-            not self.sha
-            or f"RP_PRIVATE_BACKUP_VERIFIED sha256={self.sha} machine_files_modified=no" not in output
-        ):
-            raise Stop("Backup confirmation mismatch. No files were removed")
+        self.done.wait(15)
+        if not self.success:
+            raise Stop(self.failure_details())
+        if f"RP_PRIVATE_BACKUP_VERIFIED sha256={self.sha} machine_files_modified=no" not in output:
+            self.failure = f"Backup could not be verified; received {self.received} of {self.expected} bytes."
+            raise Stop(self.failure_details())
         return dict(file=self.path.name, sha256=self.sha)
+
+
+class BackupCryptoError(Exception):
+    """A standard-library decryption operation rejected the wrapped key."""
+
+
+class BackupArchiveEOF(Stop, EOFError):
+    """Phone EOF classification, also usable by receipt verification."""

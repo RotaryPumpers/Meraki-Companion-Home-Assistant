@@ -538,7 +538,7 @@ if '--self-test' in args:
  print('RP_SERVICE_RETURN_SELF_TEST_OK version=VERSION device_access=no catalog_paths=99');raise SystemExit
 act=args[args.index('--action')+1]
 if act=='plan':
- print(json.dumps(dict(type='service_return_plan',version='VERSION',phase=phase.read_text() if phase.exists() else 'not_prepared')));raise SystemExit
+ print(json.dumps(dict(type='service_return_plan',version='VERSION',phase=phase.read_text() if phase.exists() else 'not_prepared')));print('Synthetic trailing tool text');raise SystemExit
 if act=='backup':
  def arg(k):return args[args.index(k)+1]
  raw=pathlib.Path(ARCHIVE).read_bytes();der=base64.b64decode(arg('--backup-key'))
@@ -561,6 +561,7 @@ if act=='verify':
  assert (root/'customer/demo.sh').read_text()=='#!/bin/sh\\nstock\\n'
  if '--remove-tool' in args:pathlib.Path(__file__).unlink()
 print(json.dumps(dict(type='service_return_result',version='VERSION',action=act,status='verified',factory_reset_performed=False,restart_required=act in ('prepare','finish'))))
+print('Synthetic trailing tool text')
 """
     body = (
         body.replace("ROOT", repr(str(root)))

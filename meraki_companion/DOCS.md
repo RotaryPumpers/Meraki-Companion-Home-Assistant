@@ -76,3 +76,11 @@ Restore a backup in that case.
 
 `machine_address` and `pairing_json` in Configuration can be filled in by hand instead.
 Filled-in values win, and pairing from the dashboard is then turned off.
+
+## When removal stops (0.6.4)
+
+The dashboard shows the service-return stop reason or the receiver's transfer
+failure and byte counts. The App log now includes redacted tool answers and
+receiver details for failed setup, update and removal. Never share unreviewed
+private logs or backups. No new attempt deletes an older recovery backup;
+verified saved progress resumes, while an invalid receipt stops safely.

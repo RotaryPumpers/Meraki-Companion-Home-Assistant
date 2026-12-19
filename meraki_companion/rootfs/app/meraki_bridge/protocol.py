@@ -120,9 +120,11 @@ def pinned(host, port, auth, attach=lambda connection: None, timeout=20):
             yield connection
 
 
-def read_answer(stream, limit=8192):
+def read_answer(stream, limit=8192, capture=None):
     """One line of JSON, which must be an object."""
     line = stream.readline(limit + 1)
+    if capture:
+        capture(line.decode("utf-8", "replace"))
     if not line:
         raise ConnectionError("The machine closed the connection")
     if len(line) > limit or not line.endswith(b"\n"):

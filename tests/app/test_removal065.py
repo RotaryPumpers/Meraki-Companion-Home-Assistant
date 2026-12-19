@@ -42,7 +42,7 @@ def test_selected_peer_only_and_no_receiver_access_for_another_peer(tmp_path):
     receiver = Receiver(tmp_path)
     before = receiver.failure_details()
     with recovery.listener(receiver, "127.0.0.1", 0, "127.0.0.2") as backup:
-        with pytest.raises((http.client.RemoteDisconnected, ConnectionResetError)):
+        with pytest.raises((http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError)):
             request(backup, "POST", body=b"irrelevant")
     assert receiver.failure_details() == before
     assert not receiver.success and not list(tmp_path.iterdir())
